@@ -1,18 +1,22 @@
 # 本地文件管理器
 
-本地文件管理器是一款 Windows 桌面应用，提供多标签、双栏浏览、搜索、预览、批量文件操作及资源管理器互通。
+本地文件管理器是一款 Windows 桌面应用，提供传统、米勒列式和混合三种浏览布局，支持多标签、双栏、搜索、预览、批量文件操作及与资源管理器双向复制。
 
-![本地文件管理器双栏界面](docs/development/13_独立打包与正式发布/images/packaged-dual-pane.png)
+![深色主题下的米勒列式与混合双栏](docs/ui-review/05_双栏专业模式/screenshots/Q03_深色专业双栏.png)
 
 ## 下载与运行
 
-1. 在发行页选择 Windows x64 便携 ZIP 或 EXE 安装程序，对照同页的 `SHA256SUMS.txt` 核验文件。 [GitHub Releases](https://github.com/hrao233/Java-/releases)
+1.0.0 的 UI 更新已进入本地候选验收，公开发行仍待许可核查。候选版的安装方式、验收清单与已知限制见发行说明。 [1.0.0 候选发行说明](docs/development/13_独立打包与正式发布/发行说明.md)
+
+1. 公开发行后，在发行页选择 Windows x64 便携 ZIP 或 EXE 安装程序，对照同页的 `SHA256SUMS.txt` 核验文件。 [GitHub Releases](https://github.com/hrao233/Java-/releases)
 2. 便携版解压完整目录后双击 `JavaFXFileManager.exe`。EXE 安装版支持当前用户安装，从开始菜单启动，可在安装时选择桌面快捷方式。
 3. 安装版与便携版均携带 Java 运行时，普通使用无需另外安装 Java、Maven 或 IDE。窗口设置保存在当前用户的 Windows 注册表，移动便携目录仍使用同一份设置。
 
 1.0.0 的支持目标为 Windows 11 x64 的本地 NTFS 文件与目录。Windows 10、其他文件系统、网络共享和特殊 Shell 项的能力以实际验证范围为准。 [支持范围和验收](docs/development/13_独立打包与正式发布/README.md)
 
 ## 常用操作
+
+工具栏「布局」作用于当前活跃栏。一般目录可切换三种布局，首页和搜索结果使用传统视图。「更多命令 → 选项」可保存浅色、深色、跟随系统主题以及新标签默认布局。
 
 | 快捷键或手势 | 操作 |
 | --- | --- |
