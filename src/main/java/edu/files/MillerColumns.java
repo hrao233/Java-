@@ -175,8 +175,8 @@ final class MillerColumns extends ScrollPane {
 
     private static void configureColumn(VBox column) {
         column.getStyleClass().add("miller-column");
-        column.setMinWidth(190);
-        column.setPrefWidth(230);
+        column.setMinWidth(170);
+        column.setPrefWidth(210);
         HBox.setHgrow(column, Priority.ALWAYS);
     }
 

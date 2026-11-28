@@ -292,6 +292,46 @@ class JavaFxFileOperationsTest {
     }
 
     @Test
+    void appearanceAndNewTabLayoutPreferencesSurviveRestart() throws Exception {
+        var preferences = new MemoryPreferences(null, "");
+        var clipboard = new TestClipboard();
+        openWindow(preferences, clipboard);
+        assertEquals(BrowseContext.Layout.TRADITIONAL, fx(() -> currentBrowse().layout));
+        fx(() -> {
+            Platform.runLater(() -> {
+                try { call(app, "options"); } catch (Exception failure) { throw new RuntimeException(failure); }
+            });
+            return null;
+        });
+        await(() -> dialog("文件管理器选项") != null, "appearance settings", 8);
+        fx(() -> {
+            DialogPane options = dialog("文件管理器选项");
+            ((ComboBox<?>) options.lookup("#setting-theme")).getSelectionModel().select(1);
+            ((ComboBox<?>) options.lookup("#setting-default-layout")).getSelectionModel().select(2);
+            ((Button) options.lookupButton(ButtonType.APPLY)).fire();
+            return null;
+        });
+        await(() -> "dark".equals(preferences.get("theme", "")), "appearance preferences saved", 8);
+        assertEquals("HYBRID", preferences.get("defaultLayout", ""));
+        click("new-tab");
+        assertEquals(BrowseContext.Layout.HYBRID, fx(() -> currentBrowse().layout));
+        closeWindow();
+        openWindow(preferences, clipboard);
+        assertEquals(BrowseContext.Layout.HYBRID, fx(() -> currentBrowse().layout));
+        fx(() -> {
+            assertBackground((Region) scene.getRoot(), "#222A36");
+            fireTheme("theme-system");
+            assertEquals("system", preferences.get("theme", ""));
+            assertEquals(UiTheme.system(), field(app, "theme"));
+            return null;
+        });
+        closeWindow();
+        openWindow(preferences, clipboard);
+        assertEquals("system", fx(() -> field(app, "themePreference")));
+        assertEquals(UiTheme.system(), fx(() -> field(app, "theme")));
+    }
+
+    @Test
     void themeSwitchUpdatesTaskAndConflictWindowsAndLaterDialogs() throws Exception {
         assumeTrue(NtfsFileOperations.captureDirectory(root) != null);
         Path from = Files.createDirectory(root.resolve("theme-source"));

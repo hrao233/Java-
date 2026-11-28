@@ -286,7 +286,7 @@
 }
 
 .overview {
-    -fx-padding: 14 18;
+    -fx-padding: 10 16;
 }
 
 .status-bar {
@@ -476,13 +476,13 @@
 }
 
 .home-empty {
-    -fx-padding: 15 33;
+    -fx-padding: 10 20;
 }
 
 .inspector {
     -fx-background-color: -fm-sidebar;
     -fx-border-color: transparent transparent transparent -fm-border;
-    -fx-padding: 18 14;
+    -fx-padding: 14 12;
 }
 
 .table-view, .browser-tiles {

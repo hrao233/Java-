@@ -108,11 +108,11 @@ final class FileOperationProgress implements AutoCloseable {
         operations.setAlignment(Pos.CENTER_RIGHT);
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
-        VBox content = new VBox(11, title, phase, current, progress, items, data, timing, detailPane, spacer, operations);
-        content.setPadding(new Insets(24));
+        VBox content = new VBox(9, title, phase, current, progress, items, data, timing, detailPane, spacer, operations);
+        content.setPadding(new Insets(20));
         content.getStyleClass().add("operation-window");
         VBox.setVgrow(detailPane, Priority.SOMETIMES);
-        Scene scene = new Scene(content, 600, 438);
+        Scene scene = new Scene(content, 600, 380);
         UiTheme.inherit(scene, owner);
         window.setScene(scene);
 

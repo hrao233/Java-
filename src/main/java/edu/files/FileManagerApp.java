@@ -204,6 +204,8 @@ public final class FileManagerApp extends Application {
     private boolean clipboardExpired;
     private FileOperationProgress operationProgress;
     private UiTheme theme = UiTheme.LIGHT;
+    private String themePreference = "light";
+    private Layout defaultLayout = Layout.TRADITIONAL;
     private FileOperationTask activeFileOperation;
     private LocalFiles.Visibility visibility;
     private Task<?> fileTask;
@@ -257,6 +259,14 @@ public final class FileManagerApp extends Application {
     @Override
     public void start(Stage window) {
         stage = window;
+        themePreference = preferences.get("theme", "light");
+        if (!List.of("light", "dark", "system").contains(themePreference)) { themePreference = "light"; }
+        try {
+            defaultLayout = Layout.valueOf(preferences.get("defaultLayout", Layout.TRADITIONAL.name()));
+        } catch (IllegalArgumentException ignored) {
+            defaultLayout = Layout.TRADITIONAL;
+        }
+        theme = resolveTheme();
         automaticRefresh = preferences.getBoolean("automaticRefresh", true);
         icons = new SystemIcons(window::getOutputScaleX);
         leftPane = new BrowserPane("left-pane", "左栏");
@@ -318,6 +328,7 @@ public final class FileManagerApp extends Application {
         restoreWindowLayout();
         stage.focusedProperty().addListener((observable, previous, focused) -> {
             if (focused) {
+                if ("system".equals(themePreference)) { applyTheme(); }
                 refreshModifiedFolders();
                 pollClipboard();
             }
@@ -518,6 +529,7 @@ public final class FileManagerApp extends Application {
 
     private void openTab(Location location) {
         var owner = new BrowseContext(++nextTabId);
+        owner.layout = defaultLayout;
         if (location.page() != Page.HOME) { owner.opening = location; }
         tabs.getSelectionModel().select(addTabHeader(owner));
     }
@@ -665,6 +677,8 @@ public final class FileManagerApp extends Application {
         commandGraphic(dual, "切换单双栏", UiGlyph.SPLIT, true);
         Button copyAcross = button("复制到对栏", "copy-across", () -> transferAcross(false));
         Button moveAcross = button("移动到对栏", "move-across", () -> transferAcross(true));
+        commandGraphic(copyAcross, "复制到对栏", UiGlyph.COPY, true);
+        commandGraphic(moveAcross, "移动到对栏", UiGlyph.FORWARD, true);
         copyAcross.setTooltip(new Tooltip("复制到对栏（Ctrl+Shift+F5）"));
         moveAcross.setTooltip(new Tooltip("移动到对栏（Ctrl+Shift+F6）"));
         for (Button transfer : List.of(copyAcross, moveAcross)) {
@@ -683,7 +697,18 @@ public final class FileManagerApp extends Application {
         bar.setId("command-bar");
         bar.getStyleClass().add("command-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
+        stage.widthProperty().addListener((observable, oldWidth, width) ->
+                compactCommands(width.doubleValue() < 1150, create, sort, view, sources, layout, dual,
+                        copyAcross, moveAcross, details));
+        compactCommands(stage.getWidth() < 1150, create, sort, view, sources, layout, dual,
+                copyAcross, moveAcross, details);
         return bar;
+    }
+
+    private static void compactCommands(boolean compact, Labeled... commands) {
+        for (Labeled command : commands) {
+            command.setContentDisplay(compact ? ContentDisplay.GRAPHIC_ONLY : ContentDisplay.LEFT);
+        }
     }
 
     private Button commandButton(String label, String id, UiGlyph glyph, Runnable action) {
@@ -1083,11 +1108,35 @@ public final class FileManagerApp extends Application {
         CheckBox showExtensions = new CheckBox("显示文件扩展名");
         showExtensions.setSelected(extensions);
         CheckBox resetPins = new CheckBox("恢复六个默认固定文件夹");
-        VBox content = new VBox(12, hidden, protectedFiles, showExtensions, resetPins);
+        ComboBox<String> appearance = new ComboBox<>();
+        appearance.setId("setting-theme");
+        appearance.getItems().setAll("浅色", "深色", "跟随系统");
+        appearance.getSelectionModel().select(switch (themePreference) {
+            case "dark" -> 1;
+            case "system" -> 2;
+            default -> 0;
+        });
+        ComboBox<String> defaultView = new ComboBox<>();
+        defaultView.setId("setting-default-layout");
+        defaultView.getItems().setAll("传统", "列式", "混合");
+        defaultView.getSelectionModel().select(defaultLayout.ordinal());
+        appearance.setMaxWidth(Double.MAX_VALUE);
+        defaultView.setMaxWidth(Double.MAX_VALUE);
+        VBox content = new VBox(10, new Label("主题"), appearance, new Label("新标签默认布局"), defaultView,
+                new Separator(), hidden, protectedFiles, showExtensions, resetPins);
         content.setPadding(new Insets(12));
         dialog.getDialogPane().setContent(content);
         dialog.getDialogPane().getButtonTypes().setAll(ButtonType.APPLY, ButtonType.CANCEL);
         if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.APPLY) {
+            String selectedTheme = switch (appearance.getSelectionModel().getSelectedIndex()) {
+                case 1 -> "dark";
+                case 2 -> "system";
+                default -> "light";
+            };
+            selectThemePreference(selectedTheme);
+            int selectedLayout = defaultView.getSelectionModel().getSelectedIndex();
+            defaultLayout = selectedLayout < 0 ? Layout.TRADITIONAL : Layout.values()[selectedLayout];
+            preferences.put("defaultLayout", defaultLayout.name());
             if (resetPins.isSelected()) {
                 extraPins.clear();
                 removedPins.clear();
@@ -2842,14 +2891,31 @@ public final class FileManagerApp extends Application {
 
     private Menu appearanceMenu() {
         ToggleGroup themes = new ToggleGroup();
-        MenuItem light = radio("浅色", themes, theme == UiTheme.LIGHT, () -> selectTheme(UiTheme.LIGHT));
+        MenuItem light = radio("浅色", themes, "light".equals(themePreference), () -> selectThemePreference("light"));
         light.setId("theme-light");
-        MenuItem dark = radio("深色", themes, theme == UiTheme.DARK, () -> selectTheme(UiTheme.DARK));
+        MenuItem dark = radio("深色", themes, "dark".equals(themePreference), () -> selectThemePreference("dark"));
         dark.setId("theme-dark");
-        return submenu("外观预览", List.of(light, dark));
+        MenuItem system = radio("跟随系统", themes, "system".equals(themePreference), () -> selectThemePreference("system"));
+        system.setId("theme-system");
+        return submenu("主题", List.of(light, dark, system));
     }
 
-    private void selectTheme(UiTheme next) {
+    private UiTheme resolveTheme() {
+        return switch (themePreference) {
+            case "dark" -> UiTheme.DARK;
+            case "system" -> UiTheme.system();
+            default -> UiTheme.LIGHT;
+        };
+    }
+
+    private void selectThemePreference(String preference) {
+        themePreference = preference;
+        preferences.put("theme", preference);
+        applyTheme();
+    }
+
+    private void applyTheme() {
+        UiTheme next = resolveTheme();
         if (theme != next) {
             theme = next;
             theme.applyTo(stage);
@@ -2895,6 +2961,7 @@ public final class FileManagerApp extends Application {
         String watchText = automaticRefresh ? "手动刷新" : "自动刷新已关闭";
 
         BrowserPane(String id, String title) {
+            context.layout = defaultLayout;
             heading = new Label(title);
             heading.getStyleClass().add("browser-heading");
             content.setId(id);

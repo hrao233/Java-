@@ -1,5 +1,10 @@
 package edu.files;
 
+import com.sun.jna.Native;
+import com.sun.jna.Pointer;
+import com.sun.jna.WString;
+import com.sun.jna.ptr.IntByReference;
+import com.sun.jna.win32.StdCallLibrary;
 import javafx.beans.binding.Bindings;
 import javafx.scene.Scene;
 import javafx.stage.PopupWindow;
@@ -17,6 +22,26 @@ enum UiTheme {
 
     UiTheme(String palette) {
         this.palette = stylesheet(palette);
+    }
+
+    interface Registry extends StdCallLibrary {
+        int RegGetValueW(Pointer key, WString subKey, WString value, int flags,
+                         IntByReference type, IntByReference data, IntByReference size);
+    }
+
+    static UiTheme system() {
+        if (!com.sun.jna.Platform.isWindows()) { return LIGHT; }
+        try {
+            Registry registry = Native.load("advapi32", Registry.class);
+            var value = new IntByReference();
+            var size = new IntByReference(Integer.BYTES);
+            int result = registry.RegGetValueW(Pointer.createConstant(0xffffffff80000001L),
+                    new WString("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+                    new WString("AppsUseLightTheme"), 0x10, null, value, size);
+            return result == 0 && value.getValue() == 0 ? DARK : LIGHT;
+        } catch (LinkageError | RuntimeException failure) {
+            return LIGHT;
+        }
     }
 
     void applyTo(Scene scene) {
