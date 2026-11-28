@@ -27,7 +27,8 @@ internal static class Uninstall
                 uint result = MsiEnumRelatedProducts(UpgradeCode, 0, index, code);
                 if (result == 259) break;
                 if (result != 0) throw new InvalidOperationException("无法查询 Windows Installer 产品：" + result);
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + code))
+                foreach (RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+                using (RegistryKey key = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + code))
                 {
                     if (key == null || Convert.ToInt32(key.GetValue("WindowsInstaller", 0)) != 1) continue;
                     string location = key.GetValue("InstallLocation") as string;
