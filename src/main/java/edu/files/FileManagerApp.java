@@ -452,34 +452,26 @@ public final class FileManagerApp extends Application {
         add.setAccessibleText("新建标签页");
         add.setTooltip(new Tooltip("新建标签页 (Ctrl+T)"));
         add.setOnAction(event -> newTab());
-        HBox bar = new HBox(2, tabs, add);
-        tabs.setMaxWidth(Region.USE_PREF_SIZE);
-        Runnable sizeTabs = () -> {
-            Platform.runLater(() -> {
-                tabs.applyCss();
-                if (!(tabs.lookup(".headers-region") instanceof Region headers)) { return; }
-                double needed = 38;
-                for (Node header : headers.getChildrenUnmodifiable()) {
-                    if (header instanceof Region region && header.getStyleClass().contains("tab")) {
-                        needed += region.prefWidth(-1);
-                    }
-                }
-                tabs.setPrefWidth(Math.min(needed, Math.max(104, bar.getWidth() - 50)));
-            });
-        };
-        tabs.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> sizeTabs.run());
-        bar.widthProperty().addListener((observable, oldWidth, width) -> sizeTabs.run());
-        tabs.getTabs().addListener((javafx.collections.ListChangeListener<Tab>) change -> {
-            while (change.next()) {
-                for (Tab tab : change.getAddedSubList()) {
-                    tab.textProperty().addListener((observable, oldText, text) -> sizeTabs.run());
-                }
+        double addGap = 5;
+        HBox bar = new HBox(addGap, tabs, add);
+        // The skin can lay out its headers after the outer HBox, including on a title change.
+        Runnable positionAdd = () -> {
+            Node overflow = tabs.lookup(".control-buttons-tab");
+            if (overflow != null && !overflow.isVisible()
+                    && tabs.lookup(".headers-region") instanceof StackPane headers
+                    && !headers.getChildren().isEmpty()) {
+                Node last = headers.getChildren().getLast();
+                double tabRight = bar.sceneToLocal(last.localToScene(last.getLayoutBounds())).getMaxX();
+                add.setTranslateX(tabRight + addGap - add.getLayoutX());
+            } else {
+                add.setTranslateX(0);
             }
-            sizeTabs.run();
+        };
+        bar.sceneProperty().addListener((observable, previous, current) -> {
+            if (previous != null) { previous.removePostLayoutPulseListener(positionAdd); }
+            if (current != null) { current.addPostLayoutPulseListener(positionAdd); }
         });
-        for (Tab tab : tabs.getTabs()) {
-            tab.textProperty().addListener((observable, oldText, text) -> sizeTabs.run());
-        }
+        HBox.setHgrow(tabs, Priority.ALWAYS);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("browse-tab-bar");
         // Cancel an inline edit before a header can take keyboard focus.

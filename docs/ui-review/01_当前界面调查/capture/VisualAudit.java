@@ -163,6 +163,13 @@ public final class VisualAudit extends Application {
         if (category("P") && !wanted.isEmpty()) { professionalLayouts(); }
         if (category("Q") && !wanted.isEmpty()) { professionalPanes(); }
         if (category("R") && !wanted.isEmpty()) { appearanceSettings(); }
+        if (category("S") && !wanted.isEmpty()) {
+            go(false, project);
+            shot("S01", "单标签");
+            openTab(delivery);
+            openTab(project.resolve("01_会议纪要"));
+            shot("S02", "多标签");
+        }
     }
 
     private void appearanceSettings() throws Exception {
@@ -952,6 +959,21 @@ public final class VisualAudit extends Application {
     private void shot(String id, String name) throws Exception {
         if (!selected(id)) { return; }
         Thread.sleep(325);
+        if (id.equals("S01") || id.equals("S02")) {
+            System.out.println(fx(() -> {
+                Node tabPane = scene.lookup("#browse-tabs");
+                Node headers = tabPane.lookup(".headers-region");
+                Node last = ((javafx.scene.Parent) headers).getChildrenUnmodifiable().getLast();
+                Node overflow = tabPane.lookup(".control-buttons-tab");
+                double tabRight = last.localToScene(last.getLayoutBounds()).getMaxX();
+                double paneRight = tabPane.localToScene(tabPane.getLayoutBounds()).getMaxX();
+                Node add = scene.lookup("#new-tab");
+                double buttonLeft = add.localToScene(add.getLayoutBounds()).getMinX();
+                return String.format(java.util.Locale.ROOT,
+                        "%s gap=%.2f tabRight=%.2f tabPaneRight=%.2f buttonLeft=%.2f overflowVisible=%s",
+                        id, buttonLeft - tabRight, tabRight, paneRight, buttonLeft, overflow.isVisible());
+            }));
+        }
         var destination = output.resolve(id.charAt(0) + "/" + id + "_" + name + ".png");
         String logical = fx(() -> Math.round(stage.getWidth()) + "\t" + Math.round(stage.getHeight())
                 + "\t" + stage.getOutputScaleX());
