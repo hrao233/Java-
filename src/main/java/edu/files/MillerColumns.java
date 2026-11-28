@@ -193,7 +193,7 @@ final class MillerColumns extends ScrollPane {
             setUserData(path);
             rows.getStyleClass().add("miller-branches");
             rows.setAccessibleText("目录分支 " + path);
-            rows.setFixedCellSize(32);
+            rows.setFixedCellSize(36);
             rows.setPlaceholder(message);
             message.getStyleClass().add("miller-message");
             VBox.setVgrow(rows, Priority.ALWAYS);

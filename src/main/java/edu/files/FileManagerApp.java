@@ -452,17 +452,22 @@ public final class FileManagerApp extends Application {
         add.setAccessibleText("新建标签页");
         add.setTooltip(new Tooltip("新建标签页 (Ctrl+T)"));
         add.setOnAction(event -> newTab());
-        HBox bar = new HBox(6, tabs, add);
+        HBox bar = new HBox(2, tabs, add);
         tabs.setMaxWidth(Region.USE_PREF_SIZE);
         Runnable sizeTabs = () -> {
-            double needed = 36;
-            for (Tab tab : tabs.getTabs()) {
-                var text = new javafx.scene.text.Text(tab.getText() == null ? "" : tab.getText());
-                text.setFont(javafx.scene.text.Font.font("Microsoft YaHei UI", 13));
-                needed += Math.clamp(text.getLayoutBounds().getWidth() + 57, 92, 190);
-            }
-            tabs.setPrefWidth(Math.min(needed, Math.max(92, bar.getWidth() - 70)));
+            Platform.runLater(() -> {
+                tabs.applyCss();
+                if (!(tabs.lookup(".headers-region") instanceof Region headers)) { return; }
+                double needed = 38;
+                for (Node header : headers.getChildrenUnmodifiable()) {
+                    if (header instanceof Region region && header.getStyleClass().contains("tab")) {
+                        needed += region.prefWidth(-1);
+                    }
+                }
+                tabs.setPrefWidth(Math.min(needed, Math.max(104, bar.getWidth() - 50)));
+            });
         };
+        tabs.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> sizeTabs.run());
         bar.widthProperty().addListener((observable, oldWidth, width) -> sizeTabs.run());
         tabs.getTabs().addListener((javafx.collections.ListChangeListener<Tab>) change -> {
             while (change.next()) {
@@ -718,7 +723,7 @@ public final class FileManagerApp extends Application {
     }
 
     private static void commandGraphic(Labeled control, String label, UiGlyph glyph, boolean showText) {
-        control.setGraphic(glyph.graphic(17));
+        control.setGraphic(glyph.graphic(18));
         control.setGraphicTextGap(7);
         control.setAccessibleText(label);
         control.setTooltip(new Tooltip(label));
@@ -3100,7 +3105,7 @@ public final class FileManagerApp extends Application {
 
         Button navButton(UiGlyph icon, String help, String id, Runnable action) {
             Button button = button(null, id, action);
-            button.setGraphic(icon.graphic(17));
+            button.setGraphic(icon.graphic(18));
             button.getStyleClass().addAll("icon-button", "nav-button");
             button.setTooltip(new Tooltip(help));
             button.setAccessibleText(help);

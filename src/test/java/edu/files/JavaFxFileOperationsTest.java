@@ -433,7 +433,7 @@ class JavaFxFileOperationsTest {
             TableView<?> table = (TableView<?>) scene.lookup("#entries");
             scene.getRoot().applyCss();
             scene.getRoot().layout();
-            assertEquals(32, table.getFixedCellSize());
+            assertEquals(36, table.getFixedCellSize());
             var row = (TableRow<?>) table.lookupAll(".table-row-cell").stream()
                     .filter(node -> node instanceof TableRow<?> visible && visible.isSelected())
                     .findFirst().orElseThrow();
@@ -450,7 +450,7 @@ class JavaFxFileOperationsTest {
             compact.fire();
             var table = (TableView<?>) scene.lookup("#entries");
             scene.getRoot().applyCss();
-            assertEquals(25, table.getFixedCellSize());
+            assertEquals(30, table.getFixedCellSize());
             assertEquals(List.of(file), selectedPaths());
             return null;
         });

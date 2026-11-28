@@ -1,7 +1,7 @@
 /* Shared controls. The active Scene stylesheet supplies the -fm-* palette. */
 .root, .context-menu, .tooltip, .combo-box-popup, .popup-surface {
     -fx-font-family: "Microsoft YaHei UI";
-    -fx-font-size: 13px;
+    -fx-font-size: 14px;
     -fx-background-color: -fm-window;
     -fx-base: -fm-secondary;
     -fx-background: -fm-surface;

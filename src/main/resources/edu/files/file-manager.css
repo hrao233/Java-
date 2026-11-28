@@ -3,16 +3,16 @@
     -fx-background-color: -fm-window;
     -fx-border-color: transparent transparent -fm-border transparent;
     -fx-padding: 5 12 0 9;
-    -fx-min-height: 42;
-    -fx-pref-height: 42;
-    -fx-max-height: 42;
+    -fx-min-height: 46;
+    -fx-pref-height: 46;
+    -fx-max-height: 46;
 }
 
 .browse-tabs {
-    -fx-tab-min-height: 29;
-    -fx-tab-max-height: 29;
-    -fx-tab-min-width: 92;
-    -fx-tab-max-width: 190;
+    -fx-tab-min-height: 33;
+    -fx-tab-max-height: 33;
+    -fx-tab-min-width: 104;
+    -fx-tab-max-width: 210;
     -fx-open-tab-animation: NONE;
     -fx-close-tab-animation: NONE;
 }
@@ -70,7 +70,7 @@
 }
 
 .browse-tab-bar #new-tab {
-    -fx-pref-height: 29;
+    -fx-pref-height: 33;
 }
 
 .browser-pane, .browser-view {
@@ -148,11 +148,11 @@
 
 .miller-entries .icon-entry {
     -fx-padding: 4 6;
-    -fx-min-height: 32;
+    -fx-min-height: 36;
 }
 
 #browser-view:compact .miller-entries .icon-entry {
-    -fx-min-height: 25;
+    -fx-min-height: 30;
 }
 
 .hybrid-browser > .split-pane-divider {
@@ -174,7 +174,7 @@
 }
 
 .split-navigation .nav-button {
-    -fx-pref-width: 28;
+    -fx-pref-width: 34;
 }
 
 .browser-heading {
@@ -208,11 +208,11 @@
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-padding: 5 8;
-    -fx-min-height: 32;
+    -fx-min-height: 36;
 }
 
 .command-bar > .icon-command {
-    -fx-min-width: 34;
+    -fx-min-width: 38;
     -fx-alignment: center;
 }
 
@@ -252,7 +252,7 @@
     -fx-background-color: transparent;
     -fx-background-radius: 5;
     -fx-text-fill: -fm-muted;
-    -fx-cell-size: 32px;
+    -fx-cell-size: 34px;
     -fx-graphic-text-gap: 8;
 }
 
@@ -281,7 +281,7 @@
 .sidebar .tree-cell:filled:nav-divider {
     -fx-background-color: transparent;
     -fx-text-fill: -fm-subtle;
-    -fx-font-size: 11px;
+    -fx-font-size: 12px;
     -fx-font-weight: bold;
 }
 
@@ -290,13 +290,13 @@
 }
 
 .status-bar {
-    -fx-padding: 4 12;
+    -fx-padding: 5 12;
     -fx-background-color: -fm-window;
     -fx-border-color: -fm-border transparent transparent transparent;
 }
 
 .status-bar .label {
-    -fx-font-size: 12px;
+    -fx-font-size: 13px;
     -fx-text-fill: -fm-muted;
 }
 
@@ -305,7 +305,7 @@
     -fx-border-color: -fm-border;
     -fx-background-radius: 6;
     -fx-border-radius: 6;
-    -fx-min-height: 34;
+    -fx-min-height: 36;
 }
 
 .address-trail {
@@ -493,11 +493,11 @@
 }
 
 .table-view {
-    -fx-fixed-cell-size: 32px;
+    -fx-fixed-cell-size: 36px;
 }
 
 #browser-view:compact .table-view {
-    -fx-fixed-cell-size: 25px;
+    -fx-fixed-cell-size: 30px;
 }
 
 .table-view .column-header-background {
@@ -508,7 +508,7 @@
 
 .table-view .column-header, .table-view .filler {
     -fx-background-color: transparent;
-    -fx-size: 34;
+    -fx-size: 36;
 }
 
 .table-view .column-header .arrow {
@@ -519,7 +519,7 @@
     -fx-alignment: center-left;
     -fx-padding: 0 0 0 10;
     -fx-text-fill: -fm-muted;
-    -fx-font-size: 12px;
+    -fx-font-size: 13px;
     -fx-font-weight: normal;
 }
 
