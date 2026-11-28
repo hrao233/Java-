@@ -163,6 +163,13 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($image, $zip, 'Optimal', $true)
     $assets = @($zip)
     if ($WixDirectory) {
+        # Add the uninstall entry only after creating the portable ZIP. The MSI
+        # owns this file and removes it along with the rest of the application.
+        $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+        if (-not (Test-Path -LiteralPath $compiler)) { throw 'The Windows .NET Framework 4 compiler is required for Uninstall.exe' }
+        Invoke-Checked $compiler @('/nologo', '/target:winexe', '/platform:x64', '/optimize+',
+            '/reference:System.Windows.Forms.dll', "/out:$(Join-Path $image 'Uninstall.exe')",
+            (Join-Path $packaging 'Uninstall.cs'))
         $env:Path = "$WixDirectory;$env:Path"
         $installerVersions = @($version)
         if ($InstallerTestVersion) {
