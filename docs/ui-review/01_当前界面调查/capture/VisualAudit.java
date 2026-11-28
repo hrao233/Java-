@@ -162,6 +162,17 @@ public final class VisualAudit extends Application {
         if (category("F")) { windows(); }
         if (category("P") && !wanted.isEmpty()) { professionalLayouts(); }
         if (category("Q") && !wanted.isEmpty()) { professionalPanes(); }
+        if (category("R") && !wanted.isEmpty()) { appearanceSettings(); }
+    }
+
+    private void appearanceSettings() throws Exception {
+        go(false, project);
+        Platform.runLater(() -> {
+            try { call(app, "options"); }
+            catch (Exception failure) { throw new RuntimeException(failure); }
+        });
+        awaitShot("R01", "外观和默认布局设置", () -> shown("#setting-theme") != null);
+        dismissDialog(ButtonType.CANCEL);
     }
 
     private void professionalPanes() throws Exception {
