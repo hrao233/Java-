@@ -84,7 +84,7 @@ final class NtfsFileOperations {
     }
 
     static boolean sameVolume(Item source, Directory destination) {
-        return destination != null && source.id().volume() == destination.id().volume();
+        return source != null && destination != null && source.id().volume() == destination.id().volume();
     }
 
     static void verify(Directory expected) throws IOException {

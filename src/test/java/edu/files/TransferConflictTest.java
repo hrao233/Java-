@@ -435,7 +435,7 @@ class TransferConflictTest {
     private FileChanges.Change change(Path file, boolean move) throws IOException {
         var source = selection(file);
         var target = FileChanges.destination(to);
-        return FileChanges.transfer(source, target, move, source.needsPathConfirmation(target, move));
+        return FileChanges.transfer(source, target, move, !move && source.needsPathConfirmation(target));
     }
 
     private void requireNative() throws IOException {

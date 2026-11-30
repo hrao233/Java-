@@ -33,6 +33,7 @@ import javafx.css.PseudoClass;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
@@ -323,8 +324,6 @@ public final class FileManagerApp extends Application {
                 });
         stage.setTitle("本地文件管理器");
         stage.getIcons().add(new Image(getClass().getResource("application-icon.png").toExternalForm()));
-        stage.setMinWidth(960);
-        stage.setMinHeight(550);
         restoreWindowLayout();
         stage.focusedProperty().addListener((observable, previous, focused) -> {
             if (focused) {
@@ -402,18 +401,23 @@ public final class FileManagerApp extends Application {
         setDualPane(preferences.getBoolean("dualPane", false));
         double x = layoutValue("windowX", Double.NaN);
         double y = layoutValue("windowY", Double.NaN);
-        if (!Double.isFinite(x) || !Double.isFinite(y)) { return; }
-
-        var screens = Screen.getScreensForRectangle(x, y, 1, 1);
+        boolean savedPosition = Double.isFinite(x) && Double.isFinite(y);
+        var screens = savedPosition ? Screen.getScreensForRectangle(x, y, 1, 1) : List.<Screen>of();
         var bounds = (screens.isEmpty() ? Screen.getPrimary() : screens.getFirst()).getVisualBounds();
-        double width = Math.clamp(layoutValue("windowWidth", 1200), stage.getMinWidth(),
-                Math.max(stage.getMinWidth(), bounds.getWidth()));
-        double height = Math.clamp(layoutValue("windowHeight", 760), stage.getMinHeight(),
-                Math.max(stage.getMinHeight(), bounds.getHeight()));
+        fitWindow(stage, bounds, x, y, layoutValue("windowWidth", 1200), layoutValue("windowHeight", 760));
+    }
+
+    static void fitWindow(Stage stage, Rectangle2D bounds, double x, double y, double preferredWidth, double preferredHeight) {
+        stage.setMinWidth(Math.min(960, bounds.getWidth()));
+        stage.setMinHeight(Math.min(550, bounds.getHeight()));
+        double width = Math.clamp(preferredWidth, stage.getMinWidth(), bounds.getWidth());
+        double height = Math.clamp(preferredHeight, stage.getMinHeight(), bounds.getHeight());
         stage.setWidth(width);
         stage.setHeight(height);
-        stage.setX(Math.clamp(x, bounds.getMinX(), Math.max(bounds.getMinX(), bounds.getMaxX() - width)));
-        stage.setY(Math.clamp(y, bounds.getMinY(), Math.max(bounds.getMinY(), bounds.getMaxY() - height)));
+        stage.setX(Double.isFinite(x) ? Math.clamp(x, bounds.getMinX(), bounds.getMaxX() - width)
+                : bounds.getMinX() + (bounds.getWidth() - width) / 2);
+        stage.setY(Double.isFinite(y) ? Math.clamp(y, bounds.getMinY(), bounds.getMaxY() - height)
+                : bounds.getMinY() + (bounds.getHeight() - height) / 2);
     }
 
     private void saveWindowLayout() {
@@ -2260,7 +2264,7 @@ public final class FileManagerApp extends Application {
                 || target.browseRequest != null && !target.browseRequest.intent().automatic()) {
             return "对栏目录尚未核验，请等待读取或重新打开目录";
         }
-        if (target.directoryIdentity.ntfs() == null) { return "对栏需要可验证的本地 NTFS 目录"; }
+        if (target.directoryIdentity.ntfs() == null) { return "对栏需要可验证的本地 NTFS 目录，可尝试复制后粘贴"; }
         if (source.context.activeQuery.isEmpty() && target.location.equals(source.context.location)) {
             return "两栏打开的是同一目录";
         }
@@ -2292,9 +2296,14 @@ public final class FileManagerApp extends Application {
 
     private static void validateDirectTransfer(List<Selection> sources, FileChanges.Destination destination,
                                                boolean move) throws IOException {
-        if (destination.directory() == null) { throw new IOException("目标需要可验证的本地 NTFS 目录"); }
+        if (destination.directory() == null) {
+            throw new IOException(move ? FileChanges.MOVE_RESTRICTION : "目标需要可验证的本地 NTFS 目录");
+        }
         Path target = destination.path().toRealPath();
         for (Selection source : sources) {
+            if (move && !source.canMoveTo(destination)) {
+                throw new IOException(FileChanges.MOVE_RESTRICTION + "：" + source.path());
+            }
             if (source.nativeItem() == null) {
                 throw new IOException("直接传输需要可验证的本地 NTFS 来源：" + source.path());
             }
@@ -2304,9 +2313,6 @@ public final class FileManagerApp extends Application {
             }
             if (source.entry().directory() && target.startsWith(source.path().toRealPath())) {
                 throw new IOException("目标文件夹位于源文件夹内：" + target);
-            }
-            if (move && !NtfsFileOperations.sameVolume(source.nativeItem(), destination.directory())) {
-                throw new IOException("直接移动需要同一 NTFS 卷上的可验证对象：" + source.path());
             }
         }
     }
@@ -2389,8 +2395,12 @@ public final class FileManagerApp extends Application {
     private void submitTransfer(PreparedPaste prepared, boolean move, Consumer<String> report, Consumer<Outcome> completed) {
         var destination = prepared.destination();
         var sources = prepared.sources();
-        Predicate<Selection> unverified = source -> source.needsPathConfirmation(destination, move);
-        if (!confirmCurrentPaths(sources, unverified, move ? "移动" : "复制", false)) {
+        if (move && sources.stream().anyMatch(source -> !source.canMoveTo(destination))) {
+            report.accept(FileChanges.MOVE_RESTRICTION);
+            return;
+        }
+        Predicate<Selection> unverified = source -> !move && source.needsPathConfirmation(destination);
+        if (!confirmCurrentPaths(sources, unverified, "复制", false)) {
             report.accept("");
             return;
         }
@@ -2446,12 +2456,24 @@ public final class FileManagerApp extends Application {
         if (!canModify(selected) || fileCommandsUnavailable(pane)) { return; }
         var report = pane.listingReporter();
         captureSelection(pane, selected, entries -> {
-            if (!confirmCurrentPaths(entries, Selection::needsPathConfirmation, "移到回收站", true)) {
+            try {
+                for (var entry : entries) {
+                    LocalFiles.recyclePath(entry.path());
+                    if (entry.nativeItem() == null) {
+                        throw new LocalFiles.RecycleUnavailable("只能回收可验证的本地 NTFS 项目", entry.path());
+                    }
+                }
+            } catch (LocalFiles.RecycleUnavailable unavailable) {
+                report.accept(unavailable.getMessage());
+                return;
+            }
+            if (!confirmCurrentPaths(entries, entry -> false, "移到回收站", true)) {
                 report.accept("");
                 return;
             }
             List<Change> changes = entries.stream()
-                    .map(entry -> FileChanges.recycle(entry, entry.needsPathConfirmation(), LocalFiles::desktopTrash)).toList();
+                    .map(entry -> FileChanges.recycle(entry, false,
+                            path -> WindowsRecycleBin.recycle(path, entry.nativeItem()))).toList();
             applyChanges(Kind.RECYCLE, "正在移到回收站…", "已移到回收站", changes, ignored -> { }, () -> {});
         });
     }

@@ -615,6 +615,28 @@ class JavaFxFileOperationsTest {
     }
 
     @Test
+    void windowFitsA1080pWorkAreaAt200Percent() throws Exception {
+        openWindow(false);
+        fx(() -> {
+            // 1920x1080 physical pixels, with a 48-physical-pixel taskbar.
+            var workArea = new Rectangle2D(0, 0, 960, 516);
+            FileManagerApp.fitWindow(stage, workArea, Double.NaN, Double.NaN, 1200, 760);
+            assertEquals(960, stage.getWidth(), 1);
+            assertEquals(516, stage.getHeight(), 1);
+            assertEquals(516, stage.getMinHeight(), 1);
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
+            Node status = scene.lookup("#status");
+            assertTrue(status.localToScene(status.getBoundsInLocal()).getMaxY() <= scene.getHeight());
+
+            FileManagerApp.fitWindow(stage, workArea, 300, 280, 1080, 645);
+            assertEquals(workArea.getMaxX(), stage.getX() + stage.getWidth(), 1);
+            assertEquals(workArea.getMaxY(), stage.getY() + stage.getHeight(), 1);
+            return null;
+        });
+    }
+
+    @Test
     void reopeningRestoresLayoutAndPreferencesWithAFreshFileSession() throws Exception {
         assumeTrue(NtfsFileOperations.captureDirectory(root) != null);
         Path left = Files.createDirectory(root.resolve("left"));
@@ -1818,6 +1840,17 @@ class JavaFxFileOperationsTest {
             assertTrue(fx(this::dragStatusText).contains("同卷 NTFS"));
             assertFalse(dropFiles(drag, otherVolume));
             dragDone(drag, null);
+            assertEquals("kept on the source volume", Files.readString(source));
+            assertFalse(Files.exists(unexpected));
+
+            select(source);
+            click("cut");
+            await(() -> cutSources().equals(List.of(source)) && idle(), "cross-volume cut ready", 8);
+            focusPane(true);
+            click("paste");
+            await(() -> idle() && ((Label) scene.lookup("#status")).getText().contains("请使用复制"),
+                    "cross-volume paste refused", 8);
+            assertEquals(List.of(source), fx(this::cutSources));
             assertEquals("kept on the source volume", Files.readString(source));
             assertFalse(Files.exists(unexpected));
         } finally {

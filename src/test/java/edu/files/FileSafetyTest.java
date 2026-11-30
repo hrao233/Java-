@@ -2,6 +2,8 @@ package edu.files;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -79,15 +81,15 @@ class FileSafetyTest {
     void undoDoesNotMoveASameNameReplacement() throws IOException {
         Path source = Files.writeString(root.resolve("item.txt"), "original");
         Path folder = Files.createDirectory(root.resolve("target"));
-        var original = LocalFiles.describe(source);
-        var moved = run(FileChanges.transfer(original, folder, true, !original.hasIdentity()));
+        var moved = run(transfer(source, folder, true));
         assertEquals(APPLIED, state(moved));
         Path destination = folder.resolve("item.txt");
         Path elsewhere = Files.move(destination, folder.resolve("original.txt"));
         Files.writeString(destination, "replacement");
 
         var denied = FileChanges.execute(moved.reversals());
-        assertDenied(denied, original, "项目已变化");
+        assertEquals(FAILED, state(denied));
+        assertTrue(denied.error().getMessage().contains("重新选择"));
         assertFalse(Files.exists(source), "a replacement must not move to the original name");
         assertEquals("replacement", Files.readString(destination));
         assertEquals("original", Files.readString(elsewhere));
@@ -96,18 +98,15 @@ class FileSafetyTest {
     @Test
     void undoDoesNotRecreateDisappearedTarget() throws IOException {
         Path source = Files.writeString(root.resolve("item.txt"), "original");
-        var original = LocalFiles.describe(source);
         Path folder = Files.createDirectory(root.resolve("target"));
-        var moved = run(FileChanges.transfer(original, folder, true, !original.hasIdentity()));
+        var moved = run(transfer(source, folder, true));
         assertEquals(APPLIED, state(moved));
         Path movedAside = Files.move(folder.resolve("item.txt"), folder.resolve("elsewhere.txt"));
 
         var denied = FileChanges.execute(moved.reversals());
-        assertDenied(denied, original, null);
-        if (original.hasIdentity()) {
-            assertInstanceOf(NoSuchFileException.class, denied.error());
-            assertEquals(moved.reversals(), denied.pending());
-        }
+        assertEquals(FAILED, state(denied));
+        assertInstanceOf(NoSuchFileException.class, denied.error());
+        assertEquals(moved.reversals(), denied.pending());
         assertFalse(Files.exists(source));
         assertFalse(Files.exists(folder.resolve("item.txt")));
         assertEquals("original", Files.readString(movedAside));
@@ -116,28 +115,23 @@ class FileSafetyTest {
     @Test
     void undoLeavesBothFilesWhenOriginalNameIsOccupied() throws IOException {
         Path source = Files.writeString(root.resolve("item.txt"), "original");
-        var original = LocalFiles.describe(source);
         Path folder = Files.createDirectory(root.resolve("target"));
-        var moved = run(FileChanges.transfer(original, folder, true, !original.hasIdentity()));
+        var moved = run(transfer(source, folder, true));
         assertEquals(APPLIED, state(moved));
         Files.writeString(source, "occupant");
 
         var denied = FileChanges.execute(moved.reversals());
-        assertDenied(denied, original, null);
-        if (original.hasIdentity()) {
-            assertInstanceOf(FileAlreadyExistsException.class, denied.error());
-        }
+        assertEquals(FAILED, state(denied));
+        assertInstanceOf(FileAlreadyExistsException.class, denied.error());
         assertEquals("occupant", Files.readString(source));
         assertEquals("original", Files.readString(folder.resolve("item.txt")));
     }
 
     @Test
-    void undoesAnUnchangedMoveWhenTheProviderExposesStableKeys() throws IOException {
+    void undoesAnUnchangedVerifiedMove() throws IOException {
         Path source = Files.writeString(root.resolve("note.txt"), "retained");
-        var original = LocalFiles.describe(source);
-        assumeTrue(original.hasIdentity() && LocalFiles.describe(root).hasIdentity(), "提供者不公开文件身份");
         Path folder = Files.createDirectory(root.resolve("target"));
-        var moved = run(FileChanges.transfer(original, folder, true, false));
+        var moved = run(transfer(source, folder, true));
         assertEquals(APPLIED, state(moved));
 
         var reversed = FileChanges.execute(moved.reversals());
@@ -194,6 +188,26 @@ class FileSafetyTest {
     }
 
     @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void recycleRejectsAnUnsafeUtf16PathBeforeTouchingEitherObject() throws IOException {
+        Path folder = Files.createDirectory(root.resolve("p".repeat(120)));
+        String prefix = "x".repeat(258 - folder.toString().length() - 1);
+        Path other = Files.writeString(folder.resolve(prefix + "a"), "other object");
+        Path selected = Files.writeString(folder.resolve(prefix + "a😀"), "selected object");
+        assertEquals(259, other.toString().length());
+        assertEquals(261, selected.toString().length());
+        var outcome = run(recycle(selected, path -> fail("must not submit a truncated path to the Shell")));
+        assertEquals(FAILED, state(outcome));
+        assertInstanceOf(LocalFiles.RecycleUnavailable.class, outcome.error());
+        assertEquals("selected object", Files.readString(selected));
+        assertEquals("other object", Files.readString(other));
+        LocalFiles.trash(folder.resolve(".").resolve(other.getFileName()), path -> {
+            assertEquals(other, path);
+            return true;
+        });
+    }
+
+    @Test
     void renameAndRecycleRejectAChangedSelectionBeforeAnyWrite() throws IOException {
         Path selected = Files.writeString(root.resolve("selected.txt"), "original");
         var snapshot = LocalFiles.describe(selected);
@@ -244,7 +258,7 @@ class FileSafetyTest {
         Path c = Files.writeString(root.resolve("c.txt"), "third");
         Files.writeString(folder.resolve("b.txt"), "occupied");
         var sources = List.of(LocalFiles.describe(a), LocalFiles.describe(b), LocalFiles.describe(c));
-        var changes = sources.stream().map(source -> FileChanges.transfer(source, folder, true, !source.hasIdentity())).toList();
+        var changes = List.of(transfer(a, folder, true), transfer(b, folder, true), transfer(c, folder, true));
 
         var outcome = FileChanges.execute(changes);
         assertEquals(List.of(APPLIED, FAILED, NOT_RUN), states(outcome));
@@ -377,6 +391,12 @@ class FileSafetyTest {
 
     private static FileChanges.Change transfer(Path source, Path folder, boolean move) throws IOException {
         var entry = LocalFiles.describe(source);
+        if (move) {
+            var selection = FileChanges.capture(entry);
+            var destination = FileChanges.destination(folder);
+            assumeTrue(selection.canMoveTo(destination), "requires Windows x64 local NTFS");
+            return FileChanges.transfer(selection, destination, true, false);
+        }
         return FileChanges.transfer(entry, folder, move, !entry.hasIdentity());
     }
 
@@ -401,17 +421,6 @@ class FileSafetyTest {
         assertEquals(REFUSED, state(result));
         assertTrue(result.error().getMessage().contains(reason));
         assertEquals("已拒绝撤销 1 项", result.summary("已撤消"));
-    }
-
-    private static void assertDenied(FileChanges.Outcome denied, LocalFiles.Entry original, String reason) throws IOException {
-        if (original.hasIdentity() && LocalFiles.describe(original.path().getParent()).hasIdentity()) {
-            assertEquals(FAILED, state(denied));
-            if (reason != null) {
-                assertTrue(denied.error().getMessage().contains(reason));
-            }
-        } else {
-            assertRefused(denied, "无法确认");
-        }
     }
 
     private static void replaceContentPreservingTime(Path file) throws IOException {

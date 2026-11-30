@@ -34,7 +34,7 @@ record TransferConflict(FileOperationTask.Kind operation, FileChanges.Selection 
             // The collision was confirmed earlier. Current details may be unavailable.
         }
         boolean canKeepBoth = source.nativeItem() != null && destination.directory() != null
-                && (!moving || NtfsFileOperations.sameVolume(source.nativeItem(), destination.directory()));
+                && (!moving || source.canMoveTo(destination));
         return new TransferConflict(moving ? FileOperationTask.Kind.MOVE : FileOperationTask.Kind.COPY,
                 source, collision.target, occupant, collision.stage, canKeepBoth);
     }

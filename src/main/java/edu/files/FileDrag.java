@@ -92,9 +92,9 @@ final class FileDrag {
                 if (directories.contains(ancestor)) { return "目标位于所拖文件夹内"; }
             }
             if (intent == Intent.MOVE) {
-                if (!verified) { return "移动需要先选中并核验来源"; }
+                if (!verified) { return "移动需要先选中并核验来源，可使用复制"; }
                 if (volume == null || targetVolume != null && !volume.equals(targetVolume)) {
-                    return "拖放移动仅支持同卷 NTFS";
+                    return "拖放移动仅支持同卷 NTFS，请使用复制";
                 }
             }
             return null;

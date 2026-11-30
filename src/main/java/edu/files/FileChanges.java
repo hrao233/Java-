@@ -11,6 +11,7 @@ import java.util.Objects;
 import static edu.files.FileChanges.State.*;
 
 final class FileChanges {
+    static final String MOVE_RESTRICTION = "只能在同一 NTFS 卷内移动可验证的项目，请使用复制";
     enum State {
         APPLIED, UNCHANGED, SKIPPED, FAILED, UNKNOWN, NOT_RUN, CANCELLED, REFUSED;
 
@@ -32,10 +33,12 @@ final class FileChanges {
             return nativeItem == null && !entry.hasIdentity();
         }
 
-        boolean needsPathConfirmation(Destination destination, boolean moving) {
-            if (nativeItem == null) { return needsPathConfirmation(); }
-            return moving ? !NtfsFileOperations.sameVolume(nativeItem, destination.directory())
-                    : destination.directory() == null;
+        boolean needsPathConfirmation(Destination destination) {
+            return nativeItem == null ? needsPathConfirmation() : destination.directory() == null;
+        }
+
+        boolean canMoveTo(Destination destination) {
+            return NtfsFileOperations.sameVolume(nativeItem, destination.directory());
         }
     }
 
@@ -196,12 +199,12 @@ final class FileChanges {
                                        boolean confirmedCurrentPath, boolean keepBoth, FileOperationTask task)
             throws IOException {
         task.checkCancellation();
-        if (source.needsPathConfirmation(destination, move) && !confirmedCurrentPath) {
-            throw new IOException("无法确认身份，请刷新后重新选择：" + source.path());
-        }
         var nativeItem = source.nativeItem();
         var nativeDirectory = destination.directory();
         if (!move) {
+            if (source.needsPathConfirmation(destination) && !confirmedCurrentPath) {
+                throw new IOException("无法确认身份，请刷新后重新选择：" + source.path());
+            }
             Path copied;
             if (nativeItem != null) {
                 copied = NtfsFileOperations.copy(nativeItem, destination.path(), nativeDirectory, keepBoth, task).path();
@@ -213,6 +216,7 @@ final class FileChanges {
             return Effect.written(refuseUndo(copied, "为保护副本及其中的后续修改，复制暂不支持自动撤销"),
                     new Receipt(source.path(), copied, null));
         }
+        if (!source.canMoveTo(destination)) { throw new IOException(MOVE_RESTRICTION + "：" + source.path()); }
         if (keepBoth) {
             return LocalFiles.publishSibling(target, nativeItem.directory(), candidate -> {
                 task.beforeCommit(FileOperationTask.Phase.EXECUTING);
@@ -220,17 +224,8 @@ final class FileChanges {
             });
         }
         try {
-            if (nativeItem != null && NtfsFileOperations.sameVolume(nativeItem, nativeDirectory)) {
-                task.beforeCommit(FileOperationTask.Phase.EXECUTING);
-                return moveByHandle(nativeItem, nativeDirectory, nativeItem.name(), true);
-            }
-            LocalFiles.Entry selected = verifyPathSource(source, confirmedCurrentPath);
-            LocalFiles.Entry parent = originalParent(selected);
-            destination.verifyIfKnown();
             task.beforeCommit(FileOperationTask.Phase.EXECUTING);
-            Path moved = LocalFiles.move(selected.path(), destination.path());
-            return moved == null ? Effect.UNCHANGED : Effect.written(reverseMove(selected, parent, moved),
-                    new Receipt(selected.path(), moved, null));
+            return moveByHandle(nativeItem, nativeDirectory, nativeItem.name(), true);
         } catch (FileAlreadyExistsException occupied) {
             throw new TransferConflict.Collision(target, TransferConflict.Stage.MOVE, occupied);
         }

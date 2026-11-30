@@ -171,7 +171,7 @@ class NtfsFileOperationsTest {
         Path target = Files.createDirectory(root.resolve("target"));
         var selected = FileChanges.capture(LocalFiles.describe(source));
         var destination = FileChanges.destination(target);
-        assertFalse(selected.needsPathConfirmation(destination, true));
+        assertTrue(selected.canMoveTo(destination));
 
         var resolved = FileChanges.execute(java.util.List.of(FileChanges.transfer(selected, destination, true, false)));
         var item = resolved.items().getFirst();
@@ -312,7 +312,7 @@ class NtfsFileOperationsTest {
         Path folder = Files.createDirectory(root.resolve("target"));
         var selected = FileChanges.capture(LocalFiles.describe(source));
         var target = FileChanges.destination(folder);
-        assertFalse(selected.needsPathConfirmation(target, false));
+        assertFalse(selected.needsPathConfirmation(target));
 
         var copied = FileChanges.execute(java.util.List.of(FileChanges.transfer(selected, target, false, false)));
         var item = copied.items().getFirst();
@@ -349,20 +349,20 @@ class NtfsFileOperationsTest {
     }
 
     @Test
-    void pathFallbackRequiresConsentAndDoesNotCreateNativeUndo() throws IOException {
+    void pathFallbackCannotMoveEvenWithConsent() throws IOException {
         Path source = Files.writeString(root.resolve("note.txt"), "original");
         Path folder = Files.createDirectory(root.resolve("target"));
         var selected = FileChanges.capture(LocalFiles.describe(source));
         var fallback = new FileChanges.Destination(folder, null);
-        assertTrue(selected.needsPathConfirmation(fallback, true));
-
-        var refused = FileChanges.execute(java.util.List.of(FileChanges.transfer(selected, fallback, true, false)));
-        assertEquals(FileChanges.State.FAILED, refused.items().getFirst().state());
-        assertEquals("original", Files.readString(source));
-        var moved = FileChanges.execute(java.util.List.of(FileChanges.transfer(selected, fallback, true, true)));
-        assertEquals(FileChanges.State.APPLIED, moved.items().getFirst().state());
-        assertEquals(FileChanges.State.REFUSED, FileChanges.execute(moved.reversals()).items().getFirst().state());
-        assertEquals("original", Files.readString(folder.resolve("note.txt")));
+        assertFalse(selected.canMoveTo(fallback));
+        for (boolean confirmed : new boolean[]{false, true}) {
+            var refused = FileChanges.execute(List.of(FileChanges.transfer(selected, fallback, true, confirmed)));
+            assertEquals(FileChanges.State.FAILED, refused.items().getFirst().state());
+            assertTrue(refused.error().getMessage().contains("请使用复制"));
+            assertTrue(refused.reversals().isEmpty());
+            assertEquals("original", Files.readString(source));
+            assertFalse(Files.exists(folder.resolve("note.txt")));
+        }
     }
 
     @ParameterizedTest

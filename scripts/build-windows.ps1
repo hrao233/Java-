@@ -31,6 +31,38 @@ function Invoke-JPackage {
     Invoke-Checked $Tool @('-J-Duser.language=zh', '-J-Duser.country=CN', "@$ArgumentFile")
 }
 
+function New-InstallerResources {
+    param([string]$JdkTools, [string]$BuildDirectory)
+
+    # Add a small validation to the pinned JDK's MSI template without keeping a fork of it.
+    $extracted = Join-Path $BuildDirectory 'jpackage-module'
+    Invoke-Checked (Join-Path $JdkTools 'jmod.exe') @('extract', '--dir', $extracted,
+        (Join-Path $javaHome 'jmods\jdk.jpackage.jmod'))
+    $template = Join-Path $extracted 'classes\jdk\jpackage\internal\resources\main.wxs'
+    $wix = Get-Content -LiteralPath $template -Raw
+    $oldUpgrade = '<RemoveExistingProducts Before="CostInitialize"/>'
+    $sequence = '<InstallExecuteSequence>'
+    if (-not $wix.Contains($oldUpgrade) -or -not $wix.Contains($sequence)) {
+        throw 'The pinned jpackage MSI template has changed'
+    }
+    $validate = Get-Content -LiteralPath (Join-Path $packaging 'validate-install-path.vbs') -Raw
+    $actions = @"
+    <CustomAction Id="FmCheckInstallPath" Script="vbscript" Execute="immediate" Return="ignore"><![CDATA[
+$validate
+    ]]></CustomAction>
+    <CustomAction Id="FmRejectInstallPath" Error="Choose a short installation path using ASCII characters, for example C:\Apps\JavaFXFileManager. Spaces are allowed." />
+    <InstallExecuteSequence>
+      <Custom Action="FmCheckInstallPath" After="CostFinalize">NOT Installed</Custom>
+      <Custom Action="FmRejectInstallPath" After="FmCheckInstallPath">NOT Installed AND FM_INVALID_INSTALL_PATH</Custom>
+"@
+    # Check the resolved path first. Remove the old product inside the MSI transaction.
+    $wix = $wix.Replace($sequence, $actions).Replace($oldUpgrade,
+        '<RemoveExistingProducts After="InstallInitialize"/>')
+    $resources = New-Item -ItemType Directory -Path (Join-Path $BuildDirectory 'installer-resources')
+    Set-Content -LiteralPath (Join-Path $resources.FullName 'main.wxs') -Value $wix -Encoding utf8NoBOM
+    $resources.FullName
+}
+
 function Copy-WindowsDependencies {
     param([string]$ResolvedJars, [string]$ApplicationInput, [string]$JavaFxInput)
 
@@ -170,6 +202,7 @@ try {
         Invoke-Checked $compiler @('/nologo', '/target:winexe', '/platform:x64', '/optimize+',
             '/reference:System.Windows.Forms.dll', "/out:$(Join-Path $image 'Uninstall.exe')",
             (Join-Path $packaging 'Uninstall.cs'))
+        $installerResources = New-InstallerResources $jdkTools $build.FullName
         $env:Path = "$WixDirectory;$env:Path"
         $installerVersions = @($version)
         if ($InstallerTestVersion) {
@@ -180,7 +213,7 @@ try {
             $setup = Join-Path $build "setup-$installerVersion"
             Invoke-JPackage $jpackage $packageArgs @('--type', 'exe', '--app-image', $image, '--name', '本地文件管理器',
                 '--app-version', $installerVersion, '--description', '本地文件管理器', '--vendor', 'hrao233',
-                '--dest', $setup, '--icon', $icon, '--win-per-user-install', '--win-dir-chooser',
+                '--dest', $setup, '--icon', $icon, '--resource-dir', $installerResources, '--win-per-user-install', '--win-dir-chooser',
                 '--install-dir', $app, '--win-menu', '--win-menu-group', '本地文件管理器',
                 '--win-shortcut', '--win-shortcut-prompt', '--win-upgrade-uuid', $lock.upgradeUuid)
             $built = @(Get-ChildItem -LiteralPath $setup -Filter '*.exe' -File)

@@ -34,6 +34,8 @@ import java.util.function.Predicate;
 
 final class LocalFiles {
     private static final int SEARCH_LIMIT = 2_000;
+    // The bundled JDK's Windows recycle buffer reserves two terminators in MAX_PATH + 1.
+    private static final int MAX_RECYCLE_PATH_UNITS = 259;
     private static final LinkOption NO_LINKS = LinkOption.NOFOLLOW_LINKS;
     private static final Comparator<Entry> ORDER = Comparator.comparing(Entry::directory).reversed()
             .thenComparing(Entry::name, String.CASE_INSENSITIVE_ORDER)
@@ -348,15 +350,27 @@ final class LocalFiles {
     @FunctionalInterface
     interface RecycleBin { boolean moveToTrash(Path path) throws IOException; }
 
-    static boolean desktopTrash(Path path) throws IOException {
-        return desktopFor(Desktop.Action.MOVE_TO_TRASH).moveToTrash(path.toFile());
+    static final class RecycleUnavailable extends IOException {
+        RecycleUnavailable(String reason, Path path) { super(reason + "：" + path); }
+    }
+
+    static Path recyclePath(Path path) throws RecycleUnavailable {
+        Path fullPath = path.toAbsolutePath().normalize();
+        // String.length() counts UTF-16 code units, including both halves of supplementary characters.
+        if (fullPath.toString().length() > MAX_RECYCLE_PATH_UNITS) {
+            throw new RecycleUnavailable("完整路径超过回收安全长度（259 个 UTF-16 单元）", fullPath);
+        }
+        return fullPath;
     }
 
     static void trash(Path path, RecycleBin recycleBin) throws IOException {
+        Path fullPath = recyclePath(path);
         boolean recycled;
         try {
-            recycled = recycleBin.moveToTrash(path);
-        } catch (IllegalArgumentException | SecurityException | UnsupportedOperationException exception) {
+            recycled = recycleBin.moveToTrash(fullPath);
+        } catch (RecycleUnavailable exception) {
+            throw exception; // The Shell operation was never submitted.
+        } catch (IllegalArgumentException | SecurityException | UnsupportedOperationException | LinkageError exception) {
             // Desktop can reject a path that went away after verification.
             throw uncertain("无法确认回收结果", exception, path);
         } catch (IOException exception) {
@@ -458,7 +472,7 @@ final class LocalFiles {
 
         UncertainWrite(String message, Exception cause) { this(message, cause, List.of()); }
 
-        UncertainWrite(String message, Exception cause, List<Observation> observations) {
+        UncertainWrite(String message, Throwable cause, List<Observation> observations) {
             super(message, cause);
             this.observations = List.copyOf(observations);
         }
@@ -466,7 +480,7 @@ final class LocalFiles {
         List<Observation> observations() { return observations; }
     }
 
-    static UncertainWrite uncertain(String message, Exception failure, Path... paths) {
+    static UncertainWrite uncertain(String message, Throwable failure, Path... paths) {
         var observations = observe(List.of(paths));
         String reason = Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
         return new UncertainWrite(message + "。\n原因：" + reason
