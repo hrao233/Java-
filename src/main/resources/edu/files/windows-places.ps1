@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 function Write-Row {
@@ -34,14 +34,17 @@ Get-CimInstance Win32_LogicalDisk -OperationTimeoutSec 4 | ForEach-Object {
     Write-Row 'disk' $_.DeviceID $_.VolumeName $_.DriveType $_.Size $_.FreeSpace $_.FileSystem $_.Description $_.ProviderName
 }
 
-Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' | ForEach-Object {
-    $name = (Get-ItemProperty -LiteralPath $_.PSPath).DistributionName
-    if ($name) { Write-Row 'linux' $name }
+$lxss = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+if (Test-Path -LiteralPath $lxss) {
+    Get-ChildItem -LiteralPath $lxss | ForEach-Object {
+        $name = (Get-ItemProperty -LiteralPath $_.PSPath).DistributionName
+        if ($name) { Write-Row 'linux' $name }
+    }
 }
 
 $shortcutReader = New-Object -ComObject WScript.Shell
 $recent = [Environment]::GetFolderPath('Recent')
-if ($recent) {
+if ($recent -and (Test-Path -LiteralPath $recent -PathType Container)) {
     Get-ChildItem -LiteralPath $recent -Filter '*.lnk' -File | Sort-Object LastWriteTimeUtc -Descending |
         Select-Object -First 50 | ForEach-Object {
             $target = $shortcutReader.CreateShortcut($_.FullName).TargetPath

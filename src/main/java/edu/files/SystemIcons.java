@@ -117,7 +117,7 @@ final class SystemIcons implements AutoCloseable {
 
     private static Map<Namespace, BufferedImage> loadNamespaceIcons() {
         Map<Namespace, BufferedImage> result = new EnumMap<>(Namespace.class);
-        for (String line : WindowsPlaces.readScriptOutput("windows-shell-icons.ps1")) {
+        for (String line : WindowsPlaces.optionalScriptOutput("windows-shell-icons.ps1")) {
             String[] fields = line.split("\t", 2);
             if (fields.length != 2) { continue; }
             try {

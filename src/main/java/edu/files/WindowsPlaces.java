@@ -3,6 +3,7 @@ package edu.files;
 import java.awt.Desktop;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -17,7 +18,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 
 final class WindowsPlaces {
@@ -35,7 +38,7 @@ final class WindowsPlaces {
     private WindowsPlaces() { }
 
     static Places load() {
-        return catalog(readScriptOutput("windows-places.ps1"));
+        return catalog(optionalScriptOutput("windows-places.ps1"));
     }
 
     static Places catalog(List<String> records) {
@@ -127,7 +130,7 @@ final class WindowsPlaces {
 
     static List<Path> indexedModifiedItems() {
         List<Path> paths = new ArrayList<>();
-        for (String line : readScriptOutput("windows-modified-items.ps1")) {
+        for (String line : optionalScriptOutput("windows-modified-items.ps1")) {
             try {
                 Path path = Path.of(line).normalize();
                 if (path.isAbsolute()) { paths.add(path); }
@@ -138,25 +141,82 @@ final class WindowsPlaces {
         return List.copyOf(paths);
     }
 
-    static List<String> readScriptOutput(String resource) {
-        if (!WINDOWS) {
-            return List.of();
+    enum ScriptProblem { MISSING, TIMEOUT, FAILED, INCOMPLETE }
+
+    static final class ScriptFailure extends IOException {
+        final ScriptProblem problem;
+
+        ScriptFailure(ScriptProblem problem, String message, Throwable cause) {
+            super(message, cause);
+            this.problem = problem;
         }
-        try (var script = WindowsPlaces.class.getResourceAsStream(resource)) {
-            if (script == null) { return List.of(); }
-            Process process = powershell(new String(script.readAllBytes(), StandardCharsets.UTF_8))
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            CompletableFuture.delayedExecutor(12, TimeUnit.SECONDS).execute(() -> {
-                if (process.isAlive()) {
-                    process.destroyForcibly();
-                }
-            });
-            try (var output = process.inputReader(StandardCharsets.UTF_8)) {
-                return output.lines().toList();
+    }
+
+    static List<String> optionalScriptOutput(String resource) {
+        try {
+            return readScriptOutput(resource);
+        } catch (IOException failure) {
+            if (!Thread.currentThread().isInterrupted()) {
+                System.getLogger(WindowsPlaces.class.getName()).log(System.Logger.Level.WARNING, failure.getMessage());
             }
-        } catch (IOException | java.io.UncheckedIOException exception) {
             return List.of();
         }
+    }
+
+    static List<String> readScriptOutput(String resource) throws IOException {
+        if (!WINDOWS) { return List.of(); }
+        try (var script = WindowsPlaces.class.getResourceAsStream(resource)) {
+            if (script == null) {
+                throw new ScriptFailure(ScriptProblem.MISSING, "缺少 Windows 脚本 " + resource, null);
+            }
+            return runReadScript(resource, new String(script.readAllBytes(), StandardCharsets.UTF_8), 12_000);
+        }
+    }
+
+    static List<String> runReadScript(String resource, String script, long timeoutMillis) throws IOException {
+        String end = "FILE_MANAGER_SCRIPT_COMPLETE";
+        Process process;
+        try {
+            process = powershell("$ProgressPreference = 'SilentlyContinue'\n" + script + "\n'" + end + "'").start();
+        } catch (IOException failure) {
+            throw new ScriptFailure(ScriptProblem.FAILED, "无法启动 Windows 脚本 " + resource, failure);
+        }
+        var stdout = readPipe(process.getInputStream());
+        var stderr = readPipe(process.getErrorStream());
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        try {
+            if (!process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) { throw new TimeoutException(); }
+            List<String> output = stdout.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
+                    .lines().toList();
+            String diagnostics = stderr.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS).strip();
+            int exit = process.exitValue();
+            boolean complete = !output.isEmpty() && end.equals(output.getLast());
+            List<String> records = complete ? output.subList(0, output.size() - 1) : output;
+            if (exit == 0 && diagnostics.isEmpty() && complete) { return List.copyOf(records); }
+            var problem = !records.isEmpty() || exit == 0 ? ScriptProblem.INCOMPLETE : ScriptProblem.FAILED;
+            String reason = diagnostics.isEmpty() ? "" : " · " + diagnostics.substring(0, Math.min(600, diagnostics.length()));
+            throw new ScriptFailure(problem, resource + " · " + (problem == ScriptProblem.FAILED ? "执行失败" : "输出不完整")
+                    + "（退出码 " + exit + "）" + reason, null);
+        } catch (TimeoutException timeout) {
+            throw new ScriptFailure(ScriptProblem.TIMEOUT, resource + " · 执行或读取超时", timeout);
+        } catch (ExecutionException failure) {
+            throw new ScriptFailure(ScriptProblem.INCOMPLETE, resource + " · 无法完整读取输出", failure.getCause());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new ScriptFailure(ScriptProblem.INCOMPLETE, resource + " · 读取已中断", interrupted);
+        } finally {
+            if (process.isAlive()) { process.destroyForcibly(); }
+            stdout.cancel(true);
+            stderr.cancel(true);
+        }
+    }
+
+    private static FutureTask<String> readPipe(InputStream pipe) {
+        var task = new FutureTask<>(() -> {
+            try (pipe) { return new String(pipe.readAllBytes(), StandardCharsets.UTF_8); }
+        });
+        Thread.startVirtualThread(task);
+        return task;
     }
 
     static void openShortcut(String target) throws IOException {
@@ -315,23 +375,6 @@ final class WindowsPlaces {
         command.environment().put("JAVA_FILE_MANAGER_LINK", shortcut.toString());
         command.environment().put("JAVA_FILE_MANAGER_LINK_TARGET", target.toString());
         waitFor(command, "无法创建 Windows 快捷方式");
-    }
-
-    static void launchNewCommand(Path directory, String registeredCommand) throws IOException {
-        var command = powershell("""
-                $ErrorActionPreference = 'Stop'
-                $registered = [Environment]::ExpandEnvironmentVariables($env:JAVA_FILE_MANAGER_NEW_COMMAND)
-                if ($registered -notmatch '^[ \t]*(?:"(?<app>[^"]+)"|(?<app>[^ \t]+))[ \t]*(?<parameters>.*)$') { exit 1 }
-                $start = New-Object System.Diagnostics.ProcessStartInfo
-                $start.FileName = $Matches['app']
-                $start.Arguments = $Matches['parameters']
-                $start.WorkingDirectory = $env:JAVA_FILE_MANAGER_NEW_DIRECTORY
-                $start.UseShellExecute = $true
-                [void][Diagnostics.Process]::Start($start)
-                """);
-        command.environment().put("JAVA_FILE_MANAGER_NEW_COMMAND", registeredCommand);
-        command.environment().put("JAVA_FILE_MANAGER_NEW_DIRECTORY", directory.toString());
-        waitFor(command, "无法打开该类型的创建向导");
     }
 
     static void mapNetworkDrive() throws IOException {

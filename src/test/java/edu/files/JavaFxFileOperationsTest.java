@@ -575,6 +575,16 @@ class JavaFxFileOperationsTest {
             assertTrue(gate.entered.await(8, TimeUnit.SECONDS));
             menu("newItems", "new-folder");
             assertNotNull(fx(() -> field(app, "fileTask")));
+            if (WindowsPlaces.WINDOWS) {
+                assertTrue(fx(() -> {
+                    var pane = pane(false);
+                    var method = FileManagerApp.class.getDeclaredMethod("contextMenu", pane.getClass(), BrowserItem.class);
+                    method.setAccessible(true);
+                    var background = (javafx.scene.control.ContextMenu) method.invoke(app, pane, null);
+                    return background.getItems().stream().anyMatch(item ->
+                            "context-windows".equals(item.getId()) && item.isDisable());
+                }));
+            }
             Files.move(directory, former);
             Files.createDirectory(directory);
         } finally {

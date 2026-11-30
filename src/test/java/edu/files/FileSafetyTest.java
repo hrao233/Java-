@@ -12,11 +12,9 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.Base64;
 import java.util.List;
 
 import static edu.files.FileChanges.State.*;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -54,11 +52,9 @@ class FileSafetyTest {
     }
 
     @Test
-    void sameSizeAndTimeEditOfNewFileSurvivesUndo() throws IOException {
-        var type = new NewItems.Type(NewItems.Kind.DATA, ".txt", "文本", "note",
-                Base64.getEncoder().encodeToString("old".getBytes(UTF_8)));
-        var created = NewItems.create(root, type);
-        replaceContentPreservingTime(created.path());
+    void editedNewTextFileSurvivesUndo() throws IOException {
+        var created = NewItems.create(root, NewItems.TEXT);
+        Files.writeString(created.path(), "new");
 
         assertRefused(run(FileChanges.undoCreation(created.path())), "新建");
         assertTrue(Files.exists(created.path()), "a new file can acquire user data");

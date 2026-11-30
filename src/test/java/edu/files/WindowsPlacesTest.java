@@ -17,6 +17,31 @@ class WindowsPlacesTest {
 
     @Test
     @EnabledOnOs(OS.WINDOWS)
+    void scriptReaderDistinguishesEmptyMissingFailedIncompleteAndTimedOut() throws Exception {
+        assertEquals(List.of(), WindowsPlaces.runReadScript("empty", "", 10_000));
+        assertEquals(List.of("record"), WindowsPlaces.runReadScript("ok", "'record'", 10_000));
+        assertEquals(WindowsPlaces.ScriptProblem.MISSING, assertThrows(WindowsPlaces.ScriptFailure.class,
+                () -> WindowsPlaces.readScriptOutput("missing-script.ps1")).problem);
+        assertEquals(WindowsPlaces.ScriptProblem.FAILED, assertThrows(WindowsPlaces.ScriptFailure.class,
+                () -> WindowsPlaces.runReadScript("failed", "throw 'probe failure'", 10_000)).problem);
+        assertEquals(WindowsPlaces.ScriptProblem.INCOMPLETE, assertThrows(WindowsPlaces.ScriptFailure.class,
+                () -> WindowsPlaces.runReadScript("partial", "'record'; exit 1", 10_000)).problem);
+        assertEquals(WindowsPlaces.ScriptProblem.INCOMPLETE, assertThrows(WindowsPlaces.ScriptFailure.class,
+                () -> WindowsPlaces.runReadScript("unfinished", "exit 0", 10_000)).problem);
+        assertEquals(WindowsPlaces.ScriptProblem.TIMEOUT, assertThrows(WindowsPlaces.ScriptFailure.class,
+                () -> WindowsPlaces.runReadScript("slow", "Start-Sleep -Seconds 15", 500)).problem);
+    }
+
+    @Test
+    void nativeMenuSelectionRequiresOneParent() throws Exception {
+        var first = root.resolve("a.txt");
+        var second = root.resolve("子目录/b.txt");
+        assertEquals(root, WindowsShellMenu.commonParent(List.of(first, root.resolve("c.txt"))));
+        assertThrows(java.io.IOException.class, () -> WindowsShellMenu.commonParent(List.of(first, second)));
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
     void launchesTheSystemPowerShellWithNoDeveloperPath() throws Exception {
         var output = root.resolve("output.txt");
         var command = WindowsPlaces.powershell("""

@@ -96,7 +96,6 @@ public final class FileManagerApp extends Application {
         boolean divider() { return location == null && item == null && (label.isEmpty() || label.startsWith("§")); }
         String displayLabel() { return label.startsWith("§") ? label.substring(1) : label; }
     }
-    private record SystemCatalog(WindowsPlaces.Places places, List<NewItems.Type> newTypes) { }
     private record PasteRequest(Snapshot snapshot, Transfer local, List<Path> external) {
         boolean move() { return local != null && local.move(); }
     }
@@ -189,7 +188,6 @@ public final class FileManagerApp extends Application {
     private SystemIcons icons;
     private final Map<String, Image> thumbnails = new LinkedHashMap<>(64, 0.75f, true);
     private WindowsPlaces.Places places;
-    private List<NewItems.Type> newTypes = List.of();
     private TreeItem<SideNode> quickAccessStart;
     private TreeItem<SideNode> quickAccessEnd;
     private double navigationWidth;
@@ -210,7 +208,7 @@ public final class FileManagerApp extends Application {
     private FileOperationTask activeFileOperation;
     private LocalFiles.Visibility visibility;
     private Task<?> fileTask;
-    private Task<SystemCatalog> catalogTask;
+    private Task<WindowsPlaces.Places> catalogTask;
     private boolean closing;
     private boolean automaticRefresh;
     private final Map<TreeItem<SideNode>, Task<?>> treeReads = new HashMap<>();
@@ -318,8 +316,8 @@ public final class FileManagerApp extends Application {
                 KeyCombination.SHIFT_DOWN), () -> transferAcross(true));
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN),
                 () -> {
-                    if (!newTypes.isEmpty() && !activePane.hierarchy.isNavigationFocus(scene.getFocusOwner())) {
-                        create(newTypes.getFirst());
+                    if (!activePane.hierarchy.isNavigationFocus(scene.getFocusOwner())) {
+                        create(activePane, NewItems.FOLDER);
                     }
                 });
         stage.setTitle("本地文件管理器");
@@ -658,7 +656,7 @@ public final class FileManagerApp extends Application {
     }
 
     private HBox commandBar() {
-        MenuButton create = menuButton("新建", "new", () -> newItems());
+        MenuButton create = menuButton("新建", "new", this::newItems);
         commandGraphic(create, "新建", UiGlyph.ADD, true);
         MenuButton sort = menuButton("排序", "sort", () -> activePane.sortItems());
         commandGraphic(sort, "排序", UiGlyph.SORT, true);
@@ -767,13 +765,11 @@ public final class FileManagerApp extends Application {
     private void loadPlaces(boolean initial) {
         if (closing || catalogTask != null) { return; }
         if (initial) { status.setText("正在读取系统位置…"); }
-        var read = task(cancelled -> new SystemCatalog(WindowsPlaces.load(), NewItems.load()));
+        var read = task(cancelled -> WindowsPlaces.load());
         catalogTask = read;
-        readDetail(read, catalog -> {
+        readDetail(read, result -> {
             catalogTask = null;
-            var result = catalog.places();
             places = result;
-            newTypes = catalog.newTypes();
             if (initial) {
                 visibility = new LocalFiles.Visibility(preferences.getBoolean("hidden", result.visibility().hidden()),
                         preferences.getBoolean("system", result.visibility().protectedSystem()));
@@ -959,17 +955,88 @@ public final class FileManagerApp extends Application {
     }
 
     private List<MenuItem> newItems() {
+        return newItems(activePane, null);
+    }
+
+    private List<MenuItem> newItems(BrowserPane pane, ContextMenu context) {
+        BrowseContext owner = pane.context;
+        long version = owner.listingVersion;
+        boolean disabled = !canCreate(pane);
         List<MenuItem> menu = new ArrayList<>();
-        for (NewItems.Type type : newTypes) {
-            String id = switch (type.kind()) {
-                case FOLDER -> "new-folder";
-                case SHORTCUT -> "new-shortcut";
-                default -> "new-" + type.extension().substring(1);
-            };
-            if (menu.size() == 2 && WindowsPlaces.WINDOWS) { menu.add(new SeparatorMenuItem()); }
-            menu.add(menuItem(type.label(), id, () -> create(type)));
+        menu.add(createCommand("文件夹", "new-folder", NewItems.FOLDER, pane, owner, version, disabled));
+        menu.add(createCommand("文本文档", "new-txt", NewItems.TEXT, pane, owner, version, disabled));
+        if (WindowsPlaces.WINDOWS) {
+            menu.add(createCommand("快捷方式", "new-shortcut", NewItems.SHORTCUT, pane, owner, version, disabled));
+            menu.add(new SeparatorMenuItem());
+            menu.add(nativeMenuCommand("更多系统新建选项…", "new-windows", pane, List.of(), context, disabled));
         }
         return menu;
+    }
+
+    private MenuItem createCommand(String label, String id, NewItems.Type type, BrowserPane pane,
+                                   BrowseContext owner, long version, boolean disabled) {
+        return menuItem(label, id, () -> {
+            if (pane.shows(owner, version)) { create(pane, type); }
+        }, disabled);
+    }
+
+    private MenuItem nativeMenuCommand(String label, String id, BrowserPane pane, List<BrowserItem> items,
+                                       ContextMenu context, boolean disabled) {
+        BrowseContext owner = pane.context;
+        long version = owner.listingVersion;
+        return menuItem(label, id, () -> {
+            if (fileCommandsUnavailable(pane)) { return; }
+            if (!pane.shows(owner, version) || (!items.isEmpty() && !items.equals(pane.browser.selection()))) {
+                pane.updateListingStatus("选区或目录已变化，请重新打开 Windows 菜单");
+                return;
+            }
+            if (items.isEmpty() && !canCreate(pane)) { return; }
+            showWindowsMenu(pane, items, context);
+        }, disabled);
+    }
+
+    private void showWindowsMenu(BrowserPane pane, List<BrowserItem> items, ContextMenu context) {
+        List<Path> paths = items.stream().map(BrowserItem::path).toList();
+        try {
+            boolean background = items.isEmpty();
+            if (!background && !canModify(items)) {
+                throw new IOException("Windows 菜单只支持文件系统中的文件或文件夹");
+            }
+            Path folder = background ? pane.context.location.path() : WindowsShellMenu.commonParent(paths);
+            PasteTarget target = background ? transferTarget(pane, folder, null) : null;
+            var known = pane.context.selectionProof;
+            var root = stage.getScene().getRoot().localToScreen(0, 0);
+            var button = controls.get("new");
+            var toolbarAnchor = context == null ? button.localToScreen(0, button.getHeight()) : null;
+            double x = context == null ? toolbarAnchor.getX() : context.getX();
+            double y = context == null ? toolbarAnchor.getY() : context.getY();
+            var anchor = WindowsShellMenu.anchor((x - root.getX()) * stage.getOutputScaleX(),
+                    (y - root.getY()) * stage.getOutputScaleY());
+            runFileTask(task(cancelled -> {
+                if (background) {
+                    if (target.knownDirectory() == null || !target.knownDirectory().known()) {
+                        throw new IOException("无法确认 Windows 菜单所属文件夹的身份");
+                    }
+                    verifyDestination(target);
+                } else {
+                    for (Selection selection : captureSelected(items, known)) {
+                        if (selection.nativeItem() == null) { LocalFiles.verify(selection.entry(), false); }
+                    }
+                }
+                try {
+                    WindowsShellMenu.show(anchor, folder, paths);
+                    return (IOException) null;
+                } catch (IOException failure) {
+                    return failure;
+                }
+            }), "Windows 菜单 · 系统操作不计入应用撤消", false, failure -> {
+                String message = failure == null ? "" : "Windows 操作结果请在目录中核对";
+                refreshAffected(new BrowseImpact(Set.of(folder), Set.copyOf(paths)), message, () -> { });
+                if (failure != null) { showError(failure); }
+            });
+        } catch (IOException failure) {
+            showError(failure);
+        }
     }
 
     private void changeVisibility(LocalFiles.Visibility filters) {
@@ -1048,6 +1115,7 @@ public final class FileManagerApp extends Application {
         if (places == null || !visible(pane)) { return null; }
         boolean unavailable = fileCommandsUnavailable(pane);
         boolean transferUnavailable = unavailable || clipboardCommand != null;
+        var context = new ContextMenu();
         List<MenuItem> commands = new ArrayList<>();
         if (item == null) {
             commands.add(menuItem("刷新", "context-refresh", pane::refreshCommand));
@@ -1055,7 +1123,7 @@ public final class FileManagerApp extends Application {
             commands.add(submenu("查看", pane.viewItems()));
             if (pane.context.location.path() != null) {
                 commands.add(new SeparatorMenuItem());
-                if (canCreate()) { commands.add(submenu("新建", newItems())); }
+                commands.add(submenu("新建", newItems(pane, context)));
                 commands.add(menuItem("粘贴", "context-paste", () -> paste(pane), transferUnavailable || !clipboardHasFiles()));
             }
         } else {
@@ -1093,9 +1161,14 @@ public final class FileManagerApp extends Application {
             }
         }
         commands.add(new SeparatorMenuItem());
+        if (WindowsPlaces.WINDOWS && (item != null || pane.context.location.page() == Page.DIRECTORY)) {
+            commands.add(nativeMenuCommand("Windows 菜单…", "context-windows", pane,
+                    item == null ? List.of() : pane.browser.selection(), context, unavailable || item == null && !canCreate(pane)));
+        }
         commands.add(menuItem("属性", "context-properties",
                 item == null ? () -> showLocationProperties(pane) : () -> showProperties(item)));
-        return new ContextMenu(commands.toArray(MenuItem[]::new));
+        context.getItems().setAll(commands);
+        return context;
     }
 
     private void options() {
@@ -1608,27 +1681,18 @@ public final class FileManagerApp extends Application {
         }, this::showError);
     }
 
-    private boolean canCreate() {
-        return !fileCommandsUnavailable() && activePane.context.location.path() != null && activePane.context.activeQuery.isEmpty();
+    private boolean canCreate(BrowserPane pane) {
+        return !fileCommandsUnavailable(pane) && pane.context.location.page() == Page.DIRECTORY
+                && pane.context.activeQuery.isEmpty();
     }
 
-    private void create(NewItems.Type type) {
-        if (!canCreate() || places == null) { return; }
-        BrowserPane pane = activePane;
+    private void create(BrowserPane pane, NewItems.Type type) {
+        if (!canCreate(pane)) { return; }
         BrowseContext owner = pane.context;
         Path directory = owner.location.path();
         var target = transferTarget(pane, directory, null);
-        var report = pane.listingReporter();
-        switch (type.kind()) {
-            case COMMAND -> runFileTask(task(cancelled -> {
-                try (var directories = new NtfsFileOperations.PinnedDirectories()) {
-                    verifyCreationDirectory(target, directories);
-                    WindowsPlaces.launchNewCommand(directory, type.value());
-                    return null;
-                }
-            }), "正在打开「" + type.label() + "」的创建向导…", false,
-                    ignored -> report.accept("已打开「" + type.label() + "」的创建向导"));
-            case SHORTCUT -> chooseText("创建快捷方式", "目标路径或网址", "", input -> {
+        if (type.kind() == NewItems.Kind.SHORTCUT) {
+            chooseText("创建快捷方式", "目标路径或网址", "", input -> {
                 if (!visible(pane) || pane.context != owner || !directory.equals(owner.location.path())) {
                     showError(new IOException("新建目标已变化，请重新选择"));
                     return;
@@ -1636,7 +1700,8 @@ public final class FileManagerApp extends Application {
                 NewItems.Shortcut shortcut = NewItems.Shortcut.parse(directory, input);
                 createItem(pane, target, type.label(), ignored -> NewItems.createShortcut(directory, type, shortcut));
             });
-            default -> createItem(pane, target, type.label(), ignored -> NewItems.create(directory, type));
+        } else {
+            createItem(pane, target, type.label(), ignored -> NewItems.create(directory, type));
         }
     }
 
@@ -2712,7 +2777,7 @@ public final class FileManagerApp extends Application {
         tree.setDisable(unavailable);
         syncNavigationPane();
         visiblePanes().forEach(pane -> pane.updateNavigationControls(unavailable));
-        controls.get("new").setDisable(unavailable || !canCreate());
+        controls.get("new").setDisable(unavailable || !canCreate(activePane));
         controls.get("copy").setDisable(!editable || clipboardCommand != null);
         controls.get("cut").setDisable(!editable || clipboardCommand != null);
         controls.get("trash").setDisable(!editable);

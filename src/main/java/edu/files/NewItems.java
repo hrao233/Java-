@@ -7,18 +7,18 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.Comparator;
-import java.util.List;
 import java.util.Locale;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class NewItems {
-    enum Kind { FOLDER, SHORTCUT, EMPTY, TEMPLATE, DATA, COMMAND }
+    enum Kind { FOLDER, SHORTCUT, EMPTY }
 
-    record Type(Kind kind, String extension, String label, String defaultName, String value) { }
+    record Type(Kind kind, String extension, String label, String defaultName) { }
+
+    static final Type FOLDER = new Type(Kind.FOLDER, "", "文件夹", "新建文件夹");
+    static final Type TEXT = new Type(Kind.EMPTY, ".txt", "文本文档", "新建文本文档");
+    static final Type SHORTCUT = new Type(Kind.SHORTCUT, "", "快捷方式", "新建快捷方式");
 
     record Shortcut(String target, String extension) {
         static Shortcut parse(Path directory, String input) {
@@ -43,52 +43,13 @@ final class NewItems {
 
     private NewItems() { }
 
-    static List<Type> load() {
-        return catalog(WindowsPlaces.readScriptOutput("windows-new-items.ps1"), WindowsPlaces.WINDOWS);
-    }
-
-    static List<Type> catalog(List<String> registrations, boolean windows) {
-        Type folder = new Type(Kind.FOLDER, "", "文件夹", "新建文件夹", "");
-        Type shortcut = new Type(Kind.SHORTCUT, "", "快捷方式", "新建快捷方式", "");
-        var files = new ArrayList<Type>();
-        for (String line : registrations) {
-            String[] fields = line.split("\t", -1);
-            if (fields.length != 5 || fields[2].isBlank()) { continue; }
-            try {
-                Kind kind = Kind.valueOf(fields[0]);
-                String name = fields[3].isBlank() ? "新建 " + fields[2] : fields[3];
-                String value = new String(Base64.getDecoder().decode(fields[4]), UTF_8);
-                if (!fields[1].isEmpty() && name.toLowerCase(Locale.ROOT).endsWith(fields[1].toLowerCase(Locale.ROOT))) {
-                    name = name.substring(0, name.length() - fields[1].length());
-                }
-                Type type = new Type(kind, fields[1], fields[2], name, value);
-                switch (kind) {
-                    case FOLDER -> folder = type;
-                    case SHORTCUT -> shortcut = type;
-                    default -> files.add(type);
-                }
-            } catch (IllegalArgumentException exception) {
-                // An invalid registry entry does not affect the available types.
-            }
-        }
-        files.sort(Comparator.comparing(Type::label, String.CASE_INSENSITIVE_ORDER));
-        var menu = new ArrayList<Type>();
-        menu.add(folder);
-        if (windows) { menu.add(shortcut); }
-        else { menu.add(new Type(Kind.EMPTY, ".txt", "文本文档", "新建文本文档", "")); }
-        menu.addAll(files);
-        return List.copyOf(menu);
-    }
-
     static Created create(Path directory, Type type) throws IOException {
         String stem = type.defaultName();
         String suffix = type.extension();
         Path result = switch (type.kind()) {
             case FOLDER -> unique(directory, stem, "", Files::createDirectory);
             case EMPTY -> unique(directory, stem, suffix, Files::createFile);
-            case TEMPLATE -> publish(directory, stem, suffix, path -> Files.copy(Path.of(type.value()), path));
-            case DATA -> publish(directory, stem, suffix, path -> Files.write(path, Base64.getDecoder().decode(type.value())));
-            default -> throw new IllegalArgumentException("该类型需要通过其创建向导启动");
+            case SHORTCUT -> throw new IllegalArgumentException("该类型需要通过其创建向导启动");
         };
         return remember(result, suffix);
     }
