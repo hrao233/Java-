@@ -1,11 +1,17 @@
-' JDK 21's app-image launcher can fail when the install directory is outside
-' the host Windows code page. Restrict the first release to printable ASCII.
-Dim path, i, unit
+' Check the resolved directory before the MSI can remove a previous version.
+Dim path, i, unit, valid
+Session.Property("FmInstallPathValid") = "0"
 path = Session.TargetPath("INSTALLDIR")
-For i = 1 To Len(path)
-    unit = AscW(Mid(path, i, 1))
-    If unit < 32 Or unit > 126 Then
-        Session.Property("FM_INVALID_INSTALL_PATH") = "1"
-        Exit For
-    End If
-Next
+' MSI returns a trailing separator. Do not count it unless this is a drive root.
+If Len(path) > 3 And Right(path, 1) = "\" Then path = Left(path, Len(path) - 1)
+valid = Len(path) > 0 And Len(path) <= @FM_MAX_INSTALL_DIR@
+If valid Then
+    For i = 1 To Len(path)
+        unit = AscW(Mid(path, i, 1))
+        If unit < 32 Or unit > 126 Then
+            valid = False
+            Exit For
+        End If
+    Next
+End If
+If valid Then Session.Property("FmInstallPathValid") = "1"

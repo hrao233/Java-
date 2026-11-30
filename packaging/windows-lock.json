@@ -31,6 +31,7 @@
   }
 },
   "upgradeUuid": "ea08d918-b57f-4da2-8704-33ef88e9b709",
+  "minimumVcRuntimeX64": "14.44.35208.0",
   "dependencies": {
     "javafx-base-21.0.6-win.jar": "618a1149089d1459cc569cc10eac05c5589a532473d09f35c1e9ea2c5b6de50e",
     "javafx-controls-21.0.6-win.jar": "df877b7d330abeed47f2cae466a54f338cccf9d81bf29c464f5a948ee49e4f72",

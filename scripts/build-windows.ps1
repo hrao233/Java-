@@ -15,6 +15,7 @@ $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $packaging = Join-Path $project 'packaging'
 $lock = Get-Content -LiteralPath (Join-Path $packaging 'windows-lock.json') -Raw | ConvertFrom-Json -AsHashtable
 $app = 'JavaFXFileManager'
+$systemRuntimeDll = '^(?:api-ms-win-[\w-]+|ucrtbase|msvcp140(?:_\d+)?|vcruntime140(?:_\d+)?|concrt140)\.dll$'
 
 function Invoke-Checked {
     param([string]$Tool, [string[]]$Arguments)
@@ -32,7 +33,15 @@ function Invoke-JPackage {
 }
 
 function New-InstallerResources {
-    param([string]$JdkTools, [string]$BuildDirectory)
+    param([string]$JdkTools, [string]$BuildDirectory, [string]$AppImage)
+
+    # Leave room under the legacy 259-character path limit for the installed files.
+    $maxInstallDir = 180
+    foreach ($file in Get-ChildItem -LiteralPath $AppImage -File -Recurse -Force) {
+        if ($maxInstallDir + $file.FullName.Substring($AppImage.Length).Length -gt 259) {
+            throw "Install path budget exceeded by $($file.FullName)"
+        }
+    }
 
     # Add a small validation to the pinned JDK's MSI template without keeping a fork of it.
     $extracted = Join-Path $BuildDirectory 'jpackage-module'
@@ -46,14 +55,24 @@ function New-InstallerResources {
         throw 'The pinned jpackage MSI template has changed'
     }
     $validate = Get-Content -LiteralPath (Join-Path $packaging 'validate-install-path.vbs') -Raw
+    $validate = $validate.Replace('@FM_MAX_INSTALL_DIR@', [string]$maxInstallDir)
+    $minimumVcRuntime = $lock.minimumVcRuntimeX64
+    $validateRuntime = (Get-Content -LiteralPath (Join-Path $packaging 'validate-vc-runtime.vbs') -Raw).
+        Replace('@FM_MIN_VC_RUNTIME@', $minimumVcRuntime)
     $actions = @"
-    <CustomAction Id="FmCheckInstallPath" Script="vbscript" Execute="immediate" Return="ignore"><![CDATA[
+    <CustomAction Id="FmCheckInstallPath" Script="vbscript" Execute="immediate" Return="check"><![CDATA[
 $validate
     ]]></CustomAction>
-    <CustomAction Id="FmRejectInstallPath" Error="Choose a short installation path using ASCII characters, for example C:\Apps\JavaFXFileManager. Spaces are allowed." />
+    <CustomAction Id="FmRejectInstallPath" Error="Choose a writable ASCII installation path of at most $maxInstallDir characters, excluding the trailing backslash. If your profile path contains non-ASCII characters, use Browse to choose another location. Spaces are allowed." />
+    <CustomAction Id="FmCheckVcRuntime" Script="vbscript" Win64="yes" Execute="immediate" Return="check"><![CDATA[
+$validateRuntime
+    ]]></CustomAction>
+    <CustomAction Id="FmRejectVcRuntime" Error="Microsoft Visual C++ v14 Redistributable (x64) $minimumVcRuntime or later is required. Install it from https://aka.ms/vc14/vc_redist.x64.exe and run this setup again." />
     <InstallExecuteSequence>
       <Custom Action="FmCheckInstallPath" After="CostFinalize">NOT Installed</Custom>
-      <Custom Action="FmRejectInstallPath" After="FmCheckInstallPath">NOT Installed AND FM_INVALID_INSTALL_PATH</Custom>
+      <Custom Action="FmRejectInstallPath" After="FmCheckInstallPath">NOT Installed AND FmInstallPathValid &lt;&gt; "1"</Custom>
+      <Custom Action="FmCheckVcRuntime" After="FmRejectInstallPath">NOT Installed</Custom>
+      <Custom Action="FmRejectVcRuntime" After="FmCheckVcRuntime">NOT Installed AND FmVcRuntimeValid &lt;&gt; "1"</Custom>
 "@
     # Check the resolved path first. Remove the old product inside the MSI transaction.
     $wix = $wix.Replace($sequence, $actions).Replace($oldUpgrade,
@@ -82,6 +101,13 @@ function Copy-WindowsDependencies {
                         $entry.FullName -ne 'com/sun/jna/win32-x86-64/jnidispatch.dll') {
                         $entry.Delete()
                     }
+                }
+            } finally { $archive.Dispose() }
+        } elseif ($name.StartsWith('javafx-graphics-')) {
+            $archive = [IO.Compression.ZipFile]::Open((Join-Path $destination $name), 'Update')
+            try {
+                foreach ($entry in @($archive.Entries)) {
+                    if ($entry.Name -match $systemRuntimeDll) { $entry.Delete() }
                 }
             } finally { $archive.Dispose() }
         }
@@ -172,11 +198,15 @@ try {
         '--java-options', '-Djna.nosys=true')
 
     $image = Join-Path $output $app
+    Get-ChildItem -LiteralPath (Join-Path $image 'runtime\bin') -File -Recurse | Where-Object {
+        $_.Name -match $systemRuntimeDll
+    } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction Stop }
     Copy-Item -LiteralPath $fxJars.FullName -Destination (Join-Path $image 'app') -Recurse
     $legal = New-Item -ItemType Directory -Path (Join-Path $image 'licenses')
     Copy-Item -LiteralPath (Join-Path $project 'LICENSE') -Destination (Join-Path $legal 'FileManager-MIT.txt')
     Copy-Item -LiteralPath (Join-Path $packaging 'third-party') -Destination $legal.FullName -Recurse
     Copy-Item -LiteralPath (Join-Path $packaging 'THIRD-PARTY-NOTICES.txt') -Destination $legal.FullName
+    Copy-Item -LiteralPath (Join-Path $packaging 'WINDOWS-PREREQUISITES.txt') -Destination $image
 
     [ordered]@{
         version = $version
@@ -187,6 +217,7 @@ try {
         jdk = $lock.jdk.version
         modules = $modules
         dependencies = $lock.dependencies
+        minimumVcRuntimeX64 = $lock.minimumVcRuntimeX64
         wix = if ($WixDirectory) { $lock.wix.version } else { $null }
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $image 'build-info.json') -Encoding utf8
 
@@ -202,7 +233,7 @@ try {
         Invoke-Checked $compiler @('/nologo', '/target:winexe', '/platform:x64', '/optimize+',
             '/reference:System.Windows.Forms.dll', "/out:$(Join-Path $image 'Uninstall.exe')",
             (Join-Path $packaging 'Uninstall.cs'))
-        $installerResources = New-InstallerResources $jdkTools $build.FullName
+        $installerResources = New-InstallerResources $jdkTools $build.FullName $image
         $env:Path = "$WixDirectory;$env:Path"
         $installerVersions = @($version)
         if ($InstallerTestVersion) {

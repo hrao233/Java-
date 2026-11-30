@@ -21,7 +21,7 @@
   EXE 安装程序由此版工具生成。附带 MSI 用户界面与自定义操作所涉及的 WiX 声明和源代码来源。
   https://github.com/wixtoolset/wix3/tree/wix3141rtm
 
-JavaFX 和 Microsoft JDK 的 Windows 发行件包含其随附的 Microsoft Visual C++ 运行库。版权归 Microsoft。
+本包使用 Windows 系统 UCRT 和用户安装的 Microsoft Visual C++ v14 Redistributable (x64)。
 https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
 
 正式二进制分发时，请一并提供同版本源码附件 JavaFXFileManager-1.0.0-third-party-sources.zip，或在与二进制相同的下载页提供符合随附许可的对应源代码获取方式。

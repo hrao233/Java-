@@ -1,0 +1,10 @@
+JavaFXFileManager 1.0.0 for Windows x64
+
+Before starting the application, install the Microsoft Visual C++ v14
+Redistributable (x64), version 14.44.35208.0 or later.
+Microsoft download: https://aka.ms/vc14/vc_redist.x64.exe
+
+Use Windows 11 and its system Universal C Runtime.
+Java and JavaFX are included. Keep the extracted application folder together.
+Use a writable printable ASCII path of at most 180 characters, excluding
+the final backslash. Spaces are supported.
