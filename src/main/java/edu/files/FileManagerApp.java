@@ -221,6 +221,9 @@ public final class FileManagerApp extends Application {
     private boolean extensions = true;
     private boolean navigationPane = true;
     private boolean compact;
+    private HBox toolbar;
+    private final Map<MenuButton, java.util.function.Supplier<List<MenuItem>>> toolbarMenus = new LinkedHashMap<>();
+    private List<Control> overflowCommands = List.of();
     private boolean checkboxes;
 
     public FileManagerApp() {
@@ -414,7 +417,7 @@ public final class FileManagerApp extends Application {
     }
 
     static void fitWindow(Stage stage, Rectangle2D bounds, double x, double y, double preferredWidth, double preferredHeight) {
-        stage.setMinWidth(Math.min(960, bounds.getWidth()));
+        stage.setMinWidth(Math.min(600, bounds.getWidth()));
         stage.setMinHeight(Math.min(550, bounds.getHeight()));
         double width = Math.clamp(preferredWidth, stage.getMinWidth(), bounds.getWidth());
         double height = Math.clamp(preferredHeight, stage.getMinHeight(), bounds.getHeight());
@@ -677,7 +680,7 @@ public final class FileManagerApp extends Application {
         commandGraphic(layout, "浏览布局", UiGlyph.SPLIT, true);
         MenuButton sources = menuButton("图库来源", "gallery-sources", this::galleryItems);
         commandGraphic(sources, "图库来源", UiGlyph.GALLERY, true);
-        sources.managedProperty().bind(sources.visibleProperty());
+
         Button details = button("详细信息", "details-pane", () -> activePane.changePane(Pane.DETAILS));
         commandGraphic(details, "详细信息", UiGlyph.DETAILS, true);
         Button dual = button("双栏", "dual-pane", () -> setDualPane(!dualPaneOpen));
@@ -688,10 +691,7 @@ public final class FileManagerApp extends Application {
         commandGraphic(moveAcross, "移动到对栏", UiGlyph.FORWARD, true);
         copyAcross.setTooltip(new Tooltip("复制到对栏（Ctrl+Shift+F5）"));
         moveAcross.setTooltip(new Tooltip("移动到对栏（Ctrl+Shift+F6）"));
-        for (Button transfer : List.of(copyAcross, moveAcross)) {
-            transfer.managedProperty().bind(transfer.visibleProperty());
-            transfer.setVisible(false);
-        }
+
         Region space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
         HBox bar = new HBox(5, create, commandDivider(),
@@ -704,12 +704,60 @@ public final class FileManagerApp extends Application {
         bar.setId("command-bar");
         bar.getStyleClass().add("command-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
-        stage.widthProperty().addListener((observable, oldWidth, width) ->
-                compactCommands(width.doubleValue() < 1150, create, sort, view, sources, layout, dual,
-                        copyAcross, moveAcross, details));
-        compactCommands(stage.getWidth() < 1150, create, sort, view, sources, layout, dual,
-                copyAcross, moveAcross, details);
+        toolbar = bar;
+        bar.setMinWidth(0);
+        bar.widthProperty().addListener((observable, oldWidth, width) -> reflowCommands());
         return bar;
+    }
+
+    private void reflowCommands() {
+        if (toolbar == null) { return; }
+        double width = toolbar.getWidth() - toolbar.getInsets().getLeft() - toolbar.getInsets().getRight();
+        var compact = toolbar.getChildren().stream().filter(Labeled.class::isInstance)
+                .map(Labeled.class::cast).filter(control -> control instanceof MenuButton
+                        || List.of("dual-pane", "details-pane", "copy-across", "move-across").contains(control.getId()))
+                .toArray(Labeled[]::new);
+        compactCommands(width < 1150, compact);
+        List<Node> shown = new ArrayList<>(toolbar.getChildren());
+        shown.removeIf(node -> ("gallery-sources".equals(node.getId())
+                && activePane.context.location.page() != Page.GALLERY)
+                || (("copy-across".equals(node.getId()) || "move-across".equals(node.getId())) && !dualPaneOpen));
+        if (commandsWidth(shown) > width && width > 0) {
+            compactCommands(true, compact);
+        }
+        List<Control> overflow = new ArrayList<>();
+        for (String id : List.of("gallery-sources", "move-across", "copy-across", "details-pane",
+                "browse-layout", "dual-pane", "sort", "view", "trash", "rename", "cut", "copy", "paste", "new")) {
+            if (width <= 0 || commandsWidth(shown) <= width) { break; }
+            Control command = controls.get(id);
+            if (shown.remove(command)) { overflow.addFirst(command); }
+        }
+        overflowCommands = List.copyOf(overflow);
+        for (Node node : toolbar.getChildren()) {
+            boolean visible = shown.contains(node);
+            node.setManaged(visible);
+            node.setVisible(visible);
+        }
+    }
+
+    private double commandsWidth(List<Node> nodes) {
+        return nodes.stream().mapToDouble(node -> Math.ceil(node.prefWidth(-1))).sum()
+                + Math.max(0, nodes.size() - 1) * toolbar.getSpacing();
+    }
+
+    private MenuItem overflowItem(Control command) {
+        Labeled labeled = (Labeled) command;
+        if (command instanceof MenuButton button) {
+            Menu menu = new Menu(button.getText());
+            menu.disableProperty().bind(command.disabledProperty());
+            menu.setOnShowing(event -> menu.getItems().setAll(toolbarMenus.get(button).get()));
+            menu.getItems().setAll(toolbarMenus.get(button).get());
+            return menu;
+        }
+        Button button = (Button) command;
+        MenuItem item = menuItem(labeled.getText(), "overflow-" + button.getId(), button::fire);
+        item.disableProperty().bind(button.disabledProperty());
+        return item;
     }
 
     private static void compactCommands(boolean compact, Labeled... commands) {
@@ -767,7 +815,56 @@ public final class FileManagerApp extends Application {
         HBox bar = new HBox(8, progress, status, dragStatus, watchStatus, clipboardStatus, operationProgress.launcher(), writeNotice, unknownResults);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("status-bar");
+        bar.setMinWidth(0);
+        status.setMinWidth(0);
+        dragStatus.setMinWidth(0);
+        writeNotice.setMinWidth(0);
+        for (Label label : List.of(status, dragStatus, writeNotice, watchStatus, clipboardStatus)) {
+            Tooltip fullText = new Tooltip();
+            fullText.textProperty().bind(label.textProperty());
+            fullText.setWrapText(true);
+            fullText.setMaxWidth(420);
+            label.setTooltip(fullText);
+        }
+        Button fullStatus = new Button();
+        commandGraphic(fullStatus, "完整状态", UiGlyph.DETAILS, false);
+        fullStatus.setId("full-status");
+        fullStatus.setOnAction(event -> showFullStatus(String.join("\n",
+                status.getText(), dragStatus.isVisible() ? dragStatus.getText() : "",
+                writeNotice.isVisible() ? writeNotice.getText() : "", watchStatus.getText(), clipboardStatus.getText()).strip()));
+        fullStatus.managedProperty().bind(fullStatus.visibleProperty());
+        fullStatus.setVisible(false);
+        bar.getChildren().add(fullStatus);
+        bar.widthProperty().addListener((observable, previous, value) -> {
+            double width = value.doubleValue();
+            boolean narrow = width < 850;
+            for (Label label : List.of(watchStatus, clipboardStatus)) {
+                label.setVisible(!narrow);
+                label.setManaged(!narrow);
+            }
+            status.setWrapText(narrow);
+            status.setMaxHeight(narrow ? 52 : Double.MAX_VALUE);
+            dragStatus.setMaxWidth(narrow ? width * 0.25 : 450);
+            writeNotice.setMaxWidth(narrow ? width * 0.24 : Double.MAX_VALUE);
+            fullStatus.setVisible(narrow);
+        });
         return bar;
+    }
+
+    private void showFullStatus(String message) {
+        TextArea detail = new TextArea(message);
+        detail.setEditable(false);
+        detail.setWrapText(true);
+        detail.setPrefRowCount(6);
+        detail.setMinWidth(0);
+        Alert alert = new Alert(Alert.AlertType.INFORMATION, "", ButtonType.OK);
+        alert.initOwner(stage);
+        alert.setTitle("完整状态");
+        alert.setHeaderText(null);
+        alert.getDialogPane().setContent(detail);
+        alert.getDialogPane().setPrefWidth(Math.min(480, stage.getWidth() - 40));
+        alert.setResizable(true);
+        alert.show();
     }
 
     private void loadPlaces(boolean initial) {
@@ -1014,7 +1111,7 @@ public final class FileManagerApp extends Application {
             PasteTarget target = background ? transferTarget(pane, folder, null) : null;
             var known = pane.context.selectionProof;
             var root = stage.getScene().getRoot().localToScreen(0, 0);
-            var button = controls.get("new");
+            var button = controls.get("new").isVisible() ? controls.get("new") : controls.get("more");
             var toolbarAnchor = context == null ? button.localToScreen(0, button.getHeight()) : null;
             double x = context == null ? toolbarAnchor.getX() : context.getX();
             double y = context == null ? toolbarAnchor.getY() : context.getY();
@@ -1061,6 +1158,10 @@ public final class FileManagerApp extends Application {
     private List<MenuItem> moreItems() {
         boolean windows = WindowsPlaces.WINDOWS;
         List<MenuItem> commands = new ArrayList<>();
+        if (!overflowCommands.isEmpty()) {
+            overflowCommands.stream().map(this::overflowItem).forEach(commands::add);
+            commands.add(new SeparatorMenuItem());
+        }
         commands.add(iconMenu("撤消", "undo", UiGlyph.UNDO, this::undo, fileTask != null || undo.isEmpty()));
         BrowserItem drive = driveForTools();
         if (windows && (activePane.context.location.page() == Page.COMPUTER || drive != null)) {
@@ -2795,7 +2896,7 @@ public final class FileManagerApp extends Application {
         controls.get("rename").setDisable(!editable || selected.size() != 1);
         controls.get("paste").setDisable(!writableFolder || clipboardCommand != null || !clipboardHasFiles());
         for (String id : List.of("sort", "view", "more", "gallery-sources")) { controls.get(id).setDisable(unavailable); }
-        controls.get("gallery-sources").setVisible(activePane.context.location.page() == Page.GALLERY);
+
         var layout = (MenuButton) controls.get("browse-layout");
         String scope = dualPaneOpen ? activePane.heading.getText() : "";
         layout.setText(scope + "布局 · " + activePane.effectiveLayout().label);
@@ -2808,12 +2909,13 @@ public final class FileManagerApp extends Application {
         String restriction = transferRestriction(activePane);
         setAcrossCommand("copy-across", "复制到对栏（Ctrl+Shift+F5）", restriction);
         setAcrossCommand("move-across", "移动到对栏（Ctrl+Shift+F6）", restriction);
+        reflowCommands();
         progress.setVisible((activePane.context.browseRequest != null && !activePane.context.browseRequest.intent().automatic()) || fileTask != null || catalogTask != null);
     }
 
     private void setAcrossCommand(String id, String tooltip, String restriction) {
         Button button = (Button) controls.get(id);
-        button.setVisible(dualPaneOpen);
+
         button.setDisable(restriction != null);
         button.getTooltip().setText(restriction == null ? tooltip : restriction);
     }
@@ -2955,6 +3057,7 @@ public final class FileManagerApp extends Application {
     private MenuButton menuButton(String label, String id, java.util.function.Supplier<List<MenuItem>> items) {
         MenuButton button = new MenuButton(label);
         button.setId(id);
+        toolbarMenus.put(button, items);
         button.setOnShowing(event -> button.getItems().setAll(items.get()));
         controls.put(id, button);
         return button;
@@ -3038,6 +3141,7 @@ public final class FileManagerApp extends Application {
         final VBox navigation = new VBox();
         final HBox addressRow = new HBox(10);
         final HBox searchRow = new HBox(8);
+        final HBox arrows = new HBox(4);
         final AddressBar address = new AddressBar(this::navigateFromAddress, FileManagerApp.this::addressHistory);
         final TextField searchField = new TextField();
         final Label heading;
@@ -3061,7 +3165,7 @@ public final class FileManagerApp extends Application {
             heading.getStyleClass().add("browser-heading");
             content.setId(id);
             content.getStyleClass().add("browser-pane");
-            content.setMinWidth(260);
+            content.setMinWidth(120);
             browser = new BrowserView(icons, thumbnails, this::selectionChanged, this::open, this::sort,
                     item -> contextMenu(this, item), () -> updateListingStatus(""),
                     this::homeHeader, this::flushWatchRefresh);
@@ -3163,25 +3267,53 @@ public final class FileManagerApp extends Application {
         }
 
         void mountNavigation() {
-            addressRow.getChildren().remove(searchRow);
-            addressRow.getChildren().add(navigationControls.get("toggle-search"));
-            addressRow.setSpacing(6);
-            address.setMinWidth(72);
-            searchField.setPrefWidth(150);
-            navigation.getStyleClass().add("split-navigation");
-            navigation.getChildren().setAll(heading, addressRow, searchRow);
+            if (!navigation.getStyleClass().contains("split-navigation")) {
+                navigation.getStyleClass().add("split-navigation");
+            }
             if (!content.getChildren().contains(navigation)) { content.getChildren().addFirst(navigation); }
-            updateSearchVisibility();
+            reflowNavigation();
         }
 
         void useSingleNavigation() {
             navigation.getStyleClass().remove("split-navigation");
-            navigation.getChildren().setAll(addressRow);
-            addressRow.getChildren().remove(navigationControls.get("toggle-search"));
-            addressRow.setSpacing(10);
-            address.setMinWidth(180);
-            searchField.setPrefWidth(192);
-            if (!addressRow.getChildren().contains(searchRow)) { addressRow.getChildren().add(searchRow); }
+            reflowNavigation();
+        }
+
+        private void reflowNavigation() {
+            boolean split = navigation.getStyleClass().contains("split-navigation");
+            double width = navigation.getWidth() - navigation.getInsets().getLeft() - navigation.getInsets().getRight();
+            boolean stackedArrows = width > 0 && width < 242;
+            boolean separateSearch = split || (width > 0 && width < 535);
+            Button toggle = navigationControls.get("toggle-search");
+            List<Node> addressChildren = new ArrayList<>();
+            if (!stackedArrows) { addressChildren.add(arrows); }
+            addressChildren.add(address);
+            if (separateSearch) { addressChildren.add(toggle); }
+            else { addressChildren.add(searchRow); }
+            List<Node> rows = new ArrayList<>();
+            if (split) { rows.add(heading); }
+            if (stackedArrows) { rows.add(arrows); }
+            rows.add(addressRow);
+            if (separateSearch) { rows.add(searchRow); }
+            if (!addressRow.getChildren().equals(addressChildren) || !navigation.getChildren().equals(rows)) {
+                boolean restoreSearchFocus = separateSearch && searchField.isFocused();
+                if (restoreSearchFocus) { context.searchExpanded = true; }
+                addressRow.getChildren().clear();
+                navigation.getChildren().clear();
+                addressRow.getChildren().setAll(addressChildren);
+                navigation.getChildren().setAll(rows);
+                if (restoreSearchFocus) { Platform.runLater(searchField::requestFocus); }
+            }
+            addressRow.setSpacing(split ? 6 : 10);
+            address.setMinWidth(0);
+            searchField.setPrefWidth(split ? 150 : 192);
+            boolean compactSearch = width > 0 && width < 290;
+            compactCommands(compactSearch, navigationControls.get("search"),
+                    navigationControls.get("cancel-search"), navigationControls.get("clear-search"));
+            if (!compactSearch) {
+                navigationControls.get("cancel-search").setContentDisplay(ContentDisplay.TEXT_ONLY);
+                navigationControls.get("clear-search").setContentDisplay(ContentDisplay.TEXT_ONLY);
+            }
             updateSearchVisibility();
         }
 
@@ -3232,14 +3364,14 @@ public final class FileManagerApp extends Application {
         }
 
         private void configureNavigation() {
-            HBox arrows = new HBox(4,
+            arrows.getChildren().addAll(
                     navButton(UiGlyph.BACK, "后退", "back", () -> history(context.past, context.future)),
                     navButton(UiGlyph.FORWARD, "前进", "forward", () -> history(context.future, context.past)),
                     navButton(UiGlyph.UP, "上一级", "up", () -> navigate(parentLocation())),
                     navButton(UiGlyph.REFRESH, "刷新", "refresh", this::refreshCommand));
             HBox.setHgrow(address, Priority.ALWAYS);
             searchField.setId("search-field");
-            searchField.setMinWidth(54);
+            searchField.setMinWidth(0);
             searchField.setOnAction(event -> search());
             navButton(UiGlyph.SEARCH, "展开搜索", "toggle-search", () -> {
                 context.searchExpanded = !context.searchExpanded;
@@ -3248,24 +3380,30 @@ public final class FileManagerApp extends Application {
             });
             searchRow.managedProperty().bind(searchRow.visibleProperty());
             Button search = button("搜索", "search", this::search);
+            commandGraphic(search, "搜索", UiGlyph.SEARCH, true);
             search.setGraphic(UiGlyph.SEARCH.graphic(15));
             search.setMinWidth(Region.USE_PREF_SIZE);
             Button stop = button("取消搜索", "cancel-search", () -> {
                 if (isSearching()) { cancelBrowse(); settleBrowse(""); }
             });
+            commandGraphic(stop, "取消搜索", UiGlyph.CLOSE, true);
             stop.managedProperty().bind(stop.visibleProperty());
             Button clear = button("退出搜索", "clear-search", () -> request(context.location, "", "", () -> {}));
+            commandGraphic(clear, "退出搜索", UiGlyph.BACK, true);
             clear.managedProperty().bind(clear.visibleProperty());
             HBox.setHgrow(searchField, Priority.ALWAYS);
             searchRow.getChildren().addAll(searchField, search, stop, clear);
             searchRow.setAlignment(Pos.CENTER_LEFT);
-            addressRow.getChildren().addAll(arrows, address);
+            addressRow.setMinWidth(0);
+            searchRow.setMinWidth(0);
+            navigation.setMinWidth(0);
+            navigation.widthProperty().addListener((observable, previous, width) -> reflowNavigation());
             addressRow.setAlignment(Pos.CENTER_LEFT);
             navigation.getStyleClass().add("navigation");
         }
 
         private void updateSearchVisibility() {
-            searchRow.setVisible(!dualPaneOpen || context.searchExpanded || isSearching());
+            searchRow.setVisible(searchRow.getParent() == addressRow || context.searchExpanded || isSearching());
             Button toggle = navigationControls.get("toggle-search");
             String label = context.searchExpanded ? "收起搜索" : "展开搜索";
             toggle.setAccessibleText(label);

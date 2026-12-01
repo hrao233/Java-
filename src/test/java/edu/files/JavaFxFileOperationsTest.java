@@ -646,6 +646,63 @@ class JavaFxFileOperationsTest {
         });
     }
 
+
+    @Test
+    void narrowWindowKeepsNavigationAndToolbarCommandsInsideTheScene() throws Exception {
+        openWindow(false);
+        go(root);
+        click("dual-pane");
+        await(() -> !scene.lookup("#left-pane #toggle-search").isDisabled(), "left navigation ready", 8);
+        for (int width : List.of(1280, 1024, 800, 720, 640, 480, 1280)) {
+            fx(() -> {
+                FileManagerApp.fitWindow(stage, new Rectangle2D(0, 0, width, 700),
+                        Double.NaN, Double.NaN, width, 660);
+                return null;
+            });
+            await(() -> scene.getWidth() <= width && scene.getWidth() > width - 50,
+                    "logical window width " + width, 5);
+            fx(() -> {
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                for (String selector : List.of("#address-bar", "#search", "#toggle-search", "#more",
+                        "#browse-layout", "#dual-pane", "#details-pane", "#status", "#full-status")) {
+                    for (Node node : scene.getRoot().lookupAll(selector)) {
+                        if (!node.isVisible() || !node.isManaged()
+                                || node.localToScene(node.getBoundsInLocal()).getWidth() == 0
+                                || node.getParent() != null && !node.getParent().isVisible()) { continue; }
+                        assertTrue(node.localToScene(node.getBoundsInLocal()).getMaxX() <= scene.getWidth() + 1,
+                                selector + " at " + width);
+                    }
+                }
+                var more = (MenuButton) scene.lookup("#more");
+                @SuppressWarnings("unchecked")
+                var items = (List<javafx.scene.control.MenuItem>) call(app, "moreItems");
+                for (String id : List.of("browse-layout", "dual-pane", "details-pane")) {
+                    var command = (javafx.scene.control.Labeled) scene.lookup("#" + id);
+                    if (width == 1280) { assertTrue(command.isVisible()); }
+                    if (!command.isVisible()) {
+                        assertTrue(items.stream().anyMatch(item -> item.getText().equals(command.getText())
+                                && item.isDisable() == command.isDisabled()), id + " at " + width);
+                    }
+                }
+                if (width == 480) {
+                    assertTrue(scene.lookup("#left-pane #toggle-search").isVisible());
+                    var toggle = (Button) scene.lookup("#left-pane #toggle-search");
+                    var searchRow = scene.lookup("#left-pane #search").getParent();
+                    boolean wasExpanded = searchRow.isVisible();
+                    toggle.fire();
+                    assertEquals(!wasExpanded, searchRow.isVisible());
+                    toggle.fire();
+                    assertEquals(wasExpanded, searchRow.isVisible());
+                    assertTrue(scene.lookup("#full-status").isVisible());
+                    assertTrue(items.stream().anyMatch(item -> "overflow-move-across".equals(item.getId())));
+                    assertTrue(more.isVisible());
+                }
+                return null;
+            });
+        }
+    }
+
     @Test
     void reopeningRestoresLayoutAndPreferencesWithAFreshFileSession() throws Exception {
         assumeTrue(NtfsFileOperations.captureDirectory(root) != null);
