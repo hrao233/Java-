@@ -19,7 +19,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Runs third-party context menu handlers in a separate JVM and Win32 STA. */
 public final class WindowsShellMenu {
@@ -62,14 +61,49 @@ public final class WindowsShellMenu {
         return parent;
     }
 
+    static final class Session {
+        private enum State { WAITING, AUTHORIZED, CANCELLED }
+
+        private State state = State.WAITING;
+        private Process process;
+
+        synchronized boolean register(Process helper) {
+            if (state != State.WAITING) { return false; }
+            process = helper;
+            return true;
+        }
+
+        synchronized boolean authorize() {
+            if (state != State.WAITING || process == null || !process.isAlive()) { return false; }
+            state = State.AUTHORIZED;
+            return true;
+        }
+
+        boolean cancel() {
+            Process helper;
+            synchronized (this) {
+                if (state != State.WAITING) { return false; }
+                state = State.CANCELLED;
+                helper = process;
+            }
+            if (helper != null) { helper.destroyForcibly(); }
+            return true;
+        }
+
+        synchronized boolean cancelled() { return state == State.CANCELLED; }
+    }
+
     /** Returns after the menu and the selected synchronous Shell command have returned. */
-    static boolean show(Anchor anchor, Path directory, List<Path> selection) throws IOException {
+    static boolean show(Anchor anchor, Path directory, List<Path> selection, Session session) throws IOException {
+        if (session.cancelled()) { return false; }
         String classpath = classLocation(WindowsShellMenu.class) + File.pathSeparator + classLocation(Native.class);
         Path java = Path.of(System.getProperty("java.home"), "bin", "javaw.exe");
         Process process = new ProcessBuilder(java.toString(), "-Djna.nosys=true", "-cp", classpath,
                 WindowsShellMenu.class.getName()).redirectErrorStream(true).start();
-        var commandGate = new Object();
-        var commandAllowed = new AtomicBoolean();
+        if (!session.register(process)) {
+            process.destroyForcibly();
+            return false;
+        }
         try (var request = new DataOutputStream(process.getOutputStream())) {
             User.INSTANCE.AllowSetForegroundWindow((int) process.pid());
             request.writeLong(anchor.owner());
@@ -84,12 +118,9 @@ public final class WindowsShellMenu {
                 try (var output = process.inputReader(StandardCharsets.UTF_8)) {
                     for (String line; (line = output.readLine()) != null; ) {
                         if (COMMAND_SELECTED.equals(line)) {
-                            synchronized (commandGate) {
-                                if (process.isAlive()) {
-                                    commandAllowed.set(true);
-                                    request.writeBoolean(true);
-                                    request.flush();
-                                }
+                            if (session.authorize()) {
+                                request.writeBoolean(true);
+                                request.flush();
                             }
                         } else {
                             System.getLogger(WindowsShellMenu.class.getName()).log(System.Logger.Level.WARNING, line);
@@ -101,17 +132,17 @@ public final class WindowsShellMenu {
             });
             int result = process.waitFor();
             diagnostics.join(1000);
-            if (result == CANCELLED) { return false; }
+            if (session.cancelled() || result == CANCELLED) { return false; }
             if (result != 0) { throw new IOException("Windows 菜单进程退出（" + result + "），请检查相关文件"); }
             return true;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IOException("Windows 菜单已中断", interrupted);
+        } catch (IOException failure) {
+            if (session.cancelled()) { return false; }
+            throw failure;
         } finally {
-            synchronized (commandGate) {
-                // Leave an external command already authorized by the parent to the Shell.
-                if (process.isAlive() && !commandAllowed.get()) { process.destroyForcibly(); }
-            }
+            if (process.isAlive()) { session.cancel(); }
         }
     }
 
@@ -144,9 +175,9 @@ public final class WindowsShellMenu {
         check(Ole.INSTANCE.OleInitialize(null), "OleInitialize");
         Pointer owner = null;
         try {
-            // A transparent owned window gives the helper a message queue without a second taskbar entry.
+            // A cross-process owner would couple the JavaFX and Shell input queues.
             owner = user.CreateWindowExW(0x00080080, new WString("STATIC"), null, 0x80000000,
-                    anchor.x(), anchor.y(), 1, 1, parent, null, null, null);
+                    anchor.x(), anchor.y(), 1, 1, null, null, null, null);
             if (owner == null || !user.SetLayeredWindowAttributes(owner, 0, (byte) 0, 2)) {
                 throw win32("Create menu owner");
             }

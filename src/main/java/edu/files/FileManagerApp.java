@@ -208,6 +208,7 @@ public final class FileManagerApp extends Application {
     private FileOperationTask activeFileOperation;
     private LocalFiles.Visibility visibility;
     private Task<?> fileTask;
+    private WindowsShellMenu.Session windowsMenu;
     private Task<WindowsPlaces.Places> catalogTask;
     private boolean closing;
     private boolean automaticRefresh;
@@ -297,6 +298,11 @@ public final class FileManagerApp extends Application {
         stage.setScene(scene);
         operationProgress = new FileOperationProgress(stage, unknownResults, this::locateReportedPath);
         layout.setBottom(statusBar());
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.ESCAPE && windowsMenu != null && windowsMenu.cancel()) {
+                event.consume();
+            }
+        });
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::tabKey);
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::fileClipboardKey);
         scene.focusOwnerProperty().addListener((observable, previous, focused) -> {
@@ -331,6 +337,7 @@ public final class FileManagerApp extends Application {
             }
         });
         stage.setOnCloseRequest(event -> {
+            if (windowsMenu != null) { windowsMenu.cancel(); }
             if (writing) {
                 event.consume();
                 if (activeFileOperation != null && activeFileOperation.pendingConflict() != null) {
@@ -353,6 +360,7 @@ public final class FileManagerApp extends Application {
     @Override
     public void stop() {
         closing = true;
+        if (windowsMenu != null) { windowsMenu.cancel(); }
         finishFileDrag();
         clipboardTimer.stop();
         clipboardDeadline.stop();
@@ -1012,6 +1020,8 @@ public final class FileManagerApp extends Application {
             double y = context == null ? toolbarAnchor.getY() : context.getY();
             var anchor = WindowsShellMenu.anchor((x - root.getX()) * stage.getOutputScaleX(),
                     (y - root.getY()) * stage.getOutputScaleY());
+            var session = new WindowsShellMenu.Session();
+            windowsMenu = session;
             runFileTask(task(cancelled -> {
                 if (background) {
                     if (target.knownDirectory() == null || !target.knownDirectory().known()) {
@@ -1024,7 +1034,7 @@ public final class FileManagerApp extends Application {
                     }
                 }
                 try {
-                    WindowsShellMenu.show(anchor, folder, paths);
+                    WindowsShellMenu.show(anchor, folder, paths, session);
                     return (IOException) null;
                 } catch (IOException failure) {
                     return failure;
@@ -2762,6 +2772,7 @@ public final class FileManagerApp extends Application {
     }
 
     private void finishFileTask() {
+        windowsMenu = null;
         fileTask = null;
         writing = false;
     }
