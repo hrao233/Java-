@@ -14,4 +14,4 @@
 
 实际二进制构建提交：`862f4606ba15e8a6db4b85a9ad40f37acbd025f3`。`v1.0.0` 指向最终发行文档提交 `229682798d37d05e6c1a2674e772d3d0599c7b13`；发布后的文档整理不改变发行附件或构建来源。
 
-[用户手册](docs/用户使用手册.md) · [正式发行说明](docs/development/13_独立打包与正式发布/1.0.0_发行说明.md) · [文档总索引与历史记录](docs/README.md)
+[用户手册](docs/用户使用手册.md) · [正式发行说明](https://github.com/hrao233/Java-/releases/tag/v1.0.0) · [维护文档](docs/README.md)
