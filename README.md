@@ -12,7 +12,7 @@
 - 支持目录搜索、快速访问、收藏、文本和图片预览，以及浅色、深色和跟随系统主题。
 - 工具栏和空白右键菜单均可新建文件夹或文本文档。「Windows 菜单」打开系统原生菜单，可使用 Windows 提供的系统模板和适用的上下文命令。
 
-[用户使用手册](docs/用户使用手册.md)
+[用户使用手册](docs/用户使用手册.md) · [文档总索引／课程阅读路线](docs/README.md) · [更新记录](CHANGELOG.md)
 
 ## 下载与运行
 
@@ -52,3 +52,5 @@ Windows 独立打包所需的 JDK、Maven、WiX 版本和脚本参数见构建�
 ## 许可证
 
 项目采用 MIT 许可证。OpenJDK、OpenJFX、JNA、ICU4J 和 WiX 各有随包许可声明。发行附件提供与随包组件对应的 OpenJDK、OpenJFX 和 WiX 源码。 [MIT 许可证](LICENSE) · [第三方声明](packaging/THIRD-PARTY-NOTICES.txt)
+
+项目开发使用了 Codex、ChatGPT 等 AI 辅助工具。实现与文档保留开发过程，自动化验证、维护者人工确认和未验证范围分别记录于[文档总索引](docs/README.md)。

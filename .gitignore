@@ -1,3 +1,44 @@
+# Maven / compiled output
 /target/
+/build/
+/out/
+/dist/
+*.class
+
+# IDE workspace files
 /.idea/
+/.vscode/
+*.iml
+/.classpath
+/.project
+/.settings/
+
+# Local release assets and temporary captures (documented screenshots stay tracked)
 /*.exe
+/*.msi
+/*.zip
+/*.iso
+/tmp/
+/temp/
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+__pycache__/
+*.py[cod]
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+!.env.template
+.credentials/
+credentials*.clixml
+*.pfx
+*.p12
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
