@@ -16,9 +16,11 @@
 
 ## 下载与运行
 
-1. 1.0.0 发行后，在 GitHub Releases 下载 Windows x64 安装 EXE 或便携 ZIP，并用 `SHA256SUMS.txt` 核对下载文件。PowerShell 的 `Get-FileHash -Algorithm SHA256` 可计算校验值。 [下载页](https://github.com/hrao233/Java-/releases)
+1. 在 1.0.0 发行页下载 Windows x64 安装 EXE 或便携 ZIP，并用同页的 `SHA256SUMS.txt` 核对下载文件。PowerShell 的 `Get-FileHash -Algorithm SHA256` 可计算校验值。 [下载 1.0.0](https://github.com/hrao233/Java-/releases/tag/v1.0.0)
 2. **安装版**为当前用户安装。从开始菜单启动，也可用 Windows「已安装的应用」或安装目录里的 `Uninstall.exe` 卸载。
 3. **便携版**解压整个 ZIP 后运行 `JavaFXFileManager.exe`。移动程序时请移动整个解压目录。安装版和便携版均使用当前 Windows 用户的设置。
+
+安装程序和应用启动器未经数字签名。Windows 可能显示未知发布者或 SmartScreen 提示，请从上述项目发行页下载并核对 SHA-256，按设备安全策略处理。
 
 安装或解压到可写的 ASCII 路径，完整程序目录最多 180 个字符，允许空格。默认路径含中文等非 ASCII 字符时，可选择可写目录，例如 `D:\Apps\JavaFXFileManager`。日常浏览和复制支持 Unicode 文件名。
 
