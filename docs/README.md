@@ -12,4 +12,4 @@
 | [构建与发行指南](构建与发行指南.md) | 固定工具链、system-crt、安装检查和发行生命周期 |
 | [截图说明](images/README.md) | 当前正式构建的真实界面截图、显示环境及用途 |
 
-[项目首页](../README.md) · [更新记录](../CHANGELOG.md) · [贡献指南](../CONTRIBUTING.md) · [正式发行页](https://github.com/hrao233/Java-/releases/tag/v1.0.0)
+[项目首页](../README.md) · [更新记录](../CHANGELOG.md) · [贡献指南](../CONTRIBUTING.md) · [正式发行页](https://github.com/hrao233/JavaFX-FileManager/releases/tag/v1.0.0)

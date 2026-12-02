@@ -1,6 +1,6 @@
 # 更新记录
 
-## [1.0.0](https://github.com/hrao233/Java-/releases/tag/v1.0.0) — 2026-12-02
+## [1.0.0](https://github.com/hrao233/JavaFX-FileManager/releases/tag/v1.0.0) — 2026-12-02
 
 - 正式提供 Windows x64 当前用户安装包、便携 ZIP、第三方源码附件及 SHA-256 校验文件；内置 Java 和 JavaFX。
 - 支持传统、米勒列式、混合浏览与独立双栏，多标签、排序筛选、搜索、自动刷新及文本和图片预览。
@@ -14,4 +14,4 @@
 
 实际二进制构建提交：`862f4606ba15e8a6db4b85a9ad40f37acbd025f3`。`v1.0.0` 指向最终发行文档提交 `229682798d37d05e6c1a2674e772d3d0599c7b13`；发布后的文档整理不改变发行附件或构建来源。
 
-[用户手册](docs/用户使用手册.md) · [正式发行说明](https://github.com/hrao233/Java-/releases/tag/v1.0.0) · [维护文档](docs/README.md)
+[用户手册](docs/用户使用手册.md) · [正式发行说明](https://github.com/hrao233/JavaFX-FileManager/releases/tag/v1.0.0) · [维护文档](docs/README.md)

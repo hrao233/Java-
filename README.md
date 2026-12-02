@@ -16,7 +16,7 @@
 
 ## 下载与运行
 
-1. 在 1.0.0 发行页下载 Windows x64 安装 EXE 或便携 ZIP，并用同页的 `SHA256SUMS.txt` 核对下载文件。PowerShell 的 `Get-FileHash -Algorithm SHA256` 可计算校验值。 [下载 1.0.0](https://github.com/hrao233/Java-/releases/tag/v1.0.0)
+1. 在 1.0.0 发行页下载 Windows x64 安装 EXE 或便携 ZIP，并用同页的 `SHA256SUMS.txt` 核对下载文件。PowerShell 的 `Get-FileHash -Algorithm SHA256` 可计算校验值。 [下载 1.0.0](https://github.com/hrao233/JavaFX-FileManager/releases/tag/v1.0.0)
 2. **安装版**为当前用户安装。从开始菜单启动，也可用 Windows「已安装的应用」或安装目录里的 `Uninstall.exe` 卸载。
 3. **便携版**解压整个 ZIP 后运行 `JavaFXFileManager.exe`。移动程序时请移动整个解压目录。安装版和便携版均使用当前 Windows 用户的设置。
 
@@ -36,7 +36,7 @@
 - 撤消适用于符合核验条件的移动和重命名。复制和新建暂不提供自动撤消，以保护副本和后续修改。回收限可核验的本地固定 NTFS 项目，完整路径上限为 259 个 UTF-16 单元，恢复请使用 Windows 回收站。
 - Windows 原生菜单可能调用系统或第三方扩展，其操作超出应用撤消范围。任务报告标记结果未知时，应核对源和目标再重试。操作期间请避免并发替换同一文件或为其增删硬链接。
 
-[详细安全边界](docs/文件安全设计.md) · [1.0.0 发行说明](https://github.com/hrao233/Java-/releases/tag/v1.0.0)
+[详细安全边界](docs/文件安全设计.md) · [1.0.0 发行说明](https://github.com/hrao233/JavaFX-FileManager/releases/tag/v1.0.0)
 
 ## 从源码构建
 
